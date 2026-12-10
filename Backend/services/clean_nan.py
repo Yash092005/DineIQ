@@ -21,5 +21,11 @@ def clean_nan(obj):
     
     if isinstance(obj, float) and math.isnan(obj):
         return None
+
+    try:
+        if pd.isna(obj):
+            return None
+    except (TypeError, ValueError):
+        pass
         
     return obj

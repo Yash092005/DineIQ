@@ -87,6 +87,11 @@ class OrderRequest(BaseModel):
     idempotency_key: Optional[str] = None
     coupon_code: Optional[str] = None
 
+
+class WaiterCallRequest(BaseModel):
+    table_number: Union[str, int]
+    customer_name: Optional[str] = "Guest"
+
 # ---------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------
@@ -352,18 +357,24 @@ def get_coupons():
     return {"coupons": pricing_agent._get_coupons(0, 0)}
 
 @order_router.post("/call-waiter")
-async def call_waiter(req: dict):
-    # If there's no waiter_calls table in sqlite yet, just pretend to log or ignore
-    # Or create the table here. For safety we just print.
-    print(f">> Call Waiter from table {req.get('table_number')}")
+async def call_waiter(req: WaiterCallRequest):
+    print(f">> Call Waiter from table {req.table_number}")
     return {"status": "success", "message": "Waiter has been notified"}
 
 
 @order_router.get("/active-order/{table_number}")
 async def get_active_order(table_number: str):
-    """Fetches the most recent active order for a table."""
+    """Fetches the most recent non-terminal active order for a table."""
     try:
-        latest = sqlite_db.fetch_one("SELECT * FROM orders WHERE table_number = ? ORDER BY created_at DESC LIMIT 1", (str(table_number),))
+        latest = sqlite_db.fetch_one(
+            """
+            SELECT * FROM orders
+            WHERE table_number = ?
+              AND UPPER(COALESCE(status, 'CREATED')) NOT IN ('SERVED', 'CANCELLED', 'COMPLETED')
+            ORDER BY created_at DESC LIMIT 1
+            """,
+            (str(table_number),),
+        )
 
         if not latest:
             return {"order": None}

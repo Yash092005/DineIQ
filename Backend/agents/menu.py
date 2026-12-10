@@ -68,6 +68,7 @@ class MenuAgent:
         print(f"🌐 Scraping menu from: {self.external_menu_url}")
         
         # 1. Scrape Content
+        html = ""
         try:
             response = requests.get(self.external_menu_url, timeout=15)
             response.raise_for_status()
@@ -273,6 +274,8 @@ class MenuAgent:
         """
 
         df = self.sheets_client.read_sheet(self.menu_sheet_name)
+        if df.empty:
+            return []
 
         # Defensive column check
         # Item_ID	Item_Name	Item_Category	Base_Price	Low_Cap_Price	High_Cap_Price	Current_Price   Item_Description	Is_Active
@@ -703,12 +706,10 @@ class MenuAgent:
             except:
                 order_items_df = pd.DataFrame(columns=['Order_ID', 'Item_ID', 'Item_Name'])
 
-            # Filter Active
+            # Filter Active (do not fall back to inactive items)
             valid_status = ['active', '1', 'yes', 'true']
             menu_df["Is_Active"] = menu_df["Is_Active"].astype(str).str.strip().str.lower().isin(valid_status)
             active_df = menu_df[menu_df["Is_Active"]].copy()
-            
-            if active_df.empty: active_df = menu_df.copy() # Fallback
 
             menu_sections = {}
 
@@ -738,7 +739,8 @@ class MenuAgent:
                     'Image_URL': self._get_image_for_item(category, item_name),
                     'Is_Veg': is_veg,
                     'Item_Category': category,
-                    'Dietary_Type': 'Veg' if is_veg else 'Non-Veg'
+                    'Dietary_Type': 'Veg' if is_veg else 'Non-Veg',
+                    'Is_Active': 'ACTIVE',
                 }
 
             # --- Personalization Sections ---

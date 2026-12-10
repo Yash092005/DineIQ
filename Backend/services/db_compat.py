@@ -289,14 +289,17 @@ class DbCompat:
 
     def append_row(self, sheet_name: str, new_row: list):
         if sheet_name == "Customer_Preferences":
-             self.sqlite_db.insert("customer_preferences", {
-                 "customer_id": new_row[0],
-                 "dietary_type": new_row[3] if len(new_row) > 3 else "",
-                 "preferred_soup": new_row[4] if len(new_row) > 4 else "",
-                 "favorite_bun": new_row[5] if len(new_row) > 5 else "",
-                 "dessert_preference": new_row[6] if len(new_row) > 6 else "",
-                 "updated_at": new_row[7] if len(new_row) > 7 else ""
-             })
+             self._update_or_insert(
+                 "customer_preferences",
+                 {"customer_id": new_row[0]},
+                 {
+                     "dietary_type": new_row[3] if len(new_row) > 3 else "",
+                     "preferred_soup": new_row[4] if len(new_row) > 4 else "",
+                     "favorite_bun": new_row[5] if len(new_row) > 5 else "",
+                     "dessert_preference": new_row[6] if len(new_row) > 6 else "",
+                     "updated_at": new_row[7] if len(new_row) > 7 else "",
+                 },
+             )
         elif sheet_name == "Chats":
              self.sqlite_db.insert("chats", {
                  "chat_id": new_row[0],

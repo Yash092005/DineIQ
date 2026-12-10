@@ -58,17 +58,17 @@ async def log_activity(log: ActivityLog):
     Columns: [Customer_ID, Customer_Name, Customer_Email, Activities, Timestamp]
     """
     try:
-        customer_id = log.customer_id
+        customer_id = log.customer_id if log.customer_id and log.customer_id != "Unknown" else None
         customer_name = log.customer_name
         
         # Resolve customer details if missing
-        if customer_id == "Unknown" or customer_name == "Unknown":
+        if customer_id is None or customer_name == "Unknown":
             auth_rows = sheets_client.read_sheet_rows("Customer_Auth")
             target_email = log.customer_email.strip().lower()
             
             for r in auth_rows:
                 if str(r.get("Customer_Email", "")).strip().lower() == target_email:
-                    if customer_id == "Unknown": customer_id = r.get("Customer_ID", "Unknown")
+                    if customer_id is None: customer_id = r.get("Customer_ID")
                     if customer_name == "Unknown": customer_name = r.get("Customer_Name", "Unknown")
                     break
 

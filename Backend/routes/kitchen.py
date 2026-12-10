@@ -67,6 +67,8 @@ KITCHEN_ACTIVE_STATUSES = ("CREATED", "PENDING", "PREPARING", "READY")
 
 def _compute_order_kitchen_status(items: list) -> str:
     """Derive aggregate order status from its item statuses."""
+    if not items:
+        return "PENDING"
     statuses = [i["item_status"] for i in items]
     if all(s == "READY" for s in statuses):
         return "READY"
@@ -167,17 +169,17 @@ def update_item_status(
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of {valid}")
 
     try:
-        rows_affected = sqlite_db.update(
-            "order_items",
-            {"status": req.status.upper()},
-            {"order_item_id": req.order_item_id},
-            queue_for_sync=False  # Kitchen changes don't need sheet sync
-        )
-        if rows_affected == 0:
-            raise HTTPException(status_code=404, detail="Order item not found")
+        with sqlite_db.transaction():
+            rows_affected = sqlite_db.update(
+                "order_items",
+                {"status": req.status.upper()},
+                {"order_item_id": req.order_item_id},
+                queue_for_sync=False  # Kitchen changes don't need sheet sync
+            )
+            if rows_affected == 0:
+                raise HTTPException(status_code=404, detail="Order item not found")
 
-        # Automatically bubble up the aggregate status to the main orders table!
-        try:
+            # Automatically bubble up the aggregate status to the main orders table atomically
             item_data = sqlite_db.fetch_all("SELECT order_id FROM order_items WHERE order_item_id = ?", (req.order_item_id,))
             if item_data:
                 o_id = item_data[0]["order_id"]
@@ -185,8 +187,6 @@ def update_item_status(
                 if all_items:
                     agg_status = _compute_order_kitchen_status(all_items)
                     sqlite_db.update("orders", {"status": agg_status}, {"order_id": o_id}, queue_for_sync=False)
-        except Exception:
-            pass # Non-fatal if order status sync somehow fails
 
         return {"success": True, "order_item_id": req.order_item_id, "status": req.status.upper()}
 

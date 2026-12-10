@@ -91,9 +91,9 @@ def check_user(payload: dict):
         if not user:
             return {"status": "not_found"}
 
-        # Update table number if provided
+        # Update table number if provided (match by customer_id for case-insensitive safety)
         if table_number:
-            sqlite_db.update("customers", {"table_number": table_number}, {"email": value.strip().lower()})
+            sqlite_db.update("customers", {"table_number": table_number}, {"customer_id": user["id"]})
 
         otp = generate_otp()
         save_otp_for_email(value, otp)
@@ -149,8 +149,10 @@ def check_user(payload: dict):
 # -----------------------------
 @auth_router.post("/verify-otp")
 def verify_otp(payload: dict):
-    email = payload.get("email")
-    otp = payload.get("otp")
+    email = str(payload.get("email") or "").strip().lower()
+    otp = str(payload.get("otp") or "").strip()
+    if not email or not otp:
+        raise HTTPException(status_code=400, detail="Email and OTP are required")
 
     result = verify_otp_for_email(email, otp)
     if not result["ok"]:

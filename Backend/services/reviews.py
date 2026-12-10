@@ -5,7 +5,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
-from services.dependencies import sheets
+from services.dependencies import sheets, sqlite_db
 from services.clean_nan import clean_nan
 from services.security import require_roles
 
@@ -72,40 +72,46 @@ class ReviewService:
         urgency = self.calculate_urgency(overall_experience, review_type)
         
         if is_update:
-            # Update mode
-            df = sheets.read_sheet(self.SHEET_NAME)
-            idx = df[df["Review_ID"] == review_id].index
-            if idx.empty:
+            # Update only the target review row directly in SQLite (no full-table rewrite)
+            existing = sqlite_db.fetch_one("SELECT review_id FROM reviews WHERE review_id = ?", (review_id,))
+            if not existing:
                 return {"status": "error", "message": f"Review {review_id} not found"}
-            
-            row_idx = idx[0]
-            # Customer fields update
-            df.at[row_idx, "Review_Date_Time"] = timestamp
-            df.at[row_idx, "Food_Quality"] = review_data.get("Food_Quality", 0)
-            df.at[row_idx, "Service"] = review_data.get("Service", 0)
-            df.at[row_idx, "Cleanliness"] = review_data.get("Cleanliness", 0)
-            df.at[row_idx, "Value_For_Money"] = review_data.get("Value_For_Money", 0)
-            df.at[row_idx, "Overall_Experience"] = overall_experience
-            df.at[row_idx, "Additional_Comments"] = review_data.get("Additional_Comments", "")
-            df.at[row_idx, "Review_Type"] = review_type
-            df.at[row_idx, "Urgency"] = urgency
-            
-            # Reset internal fields on re-fill
-            df.at[row_idx, "Assigned_To"] = ""
-            df.at[row_idx, "Actions_Needed"] = "Internal Review"
-            df.at[row_idx, "Internal_Comments"] = ""
-            df.at[row_idx, "Status"] = "New"
-            
-            # Update columns
-            update_cols = [
-                "Review_Date_Time", "Food_Quality", "Service", "Cleanliness", 
-                "Value_For_Money", "Overall_Experience", "Additional_Comments", 
-                "Review_Type", "Urgency", "Assigned_To", "Actions_Needed", 
-                "Internal_Comments", "Status"
-            ]
-            sheets.update_sheet(self.SHEET_NAME, df, columns_to_update=update_cols)
+
+            sqlite_db.update(
+                "reviews",
+                {
+                    "review_datetime": timestamp,
+                    "food_quality": review_data.get("Food_Quality", 0),
+                    "service": review_data.get("Service", 0),
+                    "cleanliness": review_data.get("Cleanliness", 0),
+                    "value_for_money": review_data.get("Value_For_Money", 0),
+                    "overall_experience": overall_experience,
+                    "comments": review_data.get("Additional_Comments", ""),
+                    "review_type": review_type,
+                    "urgency": urgency,
+                    "assigned_to": "",
+                    "actions_needed": "Internal Review",
+                    "internal_comments": "",
+                    "status": "New",
+                },
+                {"review_id": review_id},
+            )
         else:
-            # Create mode
+            # Create mode: resolve Customer_ID safely (NULL if unregistered to satisfy FK)
+            customer_id = (review_data.get("Customer_ID") or "").strip() or None
+            customer_email = (review_data.get("Customer_Email") or "").strip().lower()
+            if customer_id:
+                exists = sqlite_db.fetch_one("SELECT customer_id FROM customers WHERE customer_id = ?", (customer_id,))
+                if not exists:
+                    customer_id = None
+            if not customer_id and customer_email:
+                cust_row = sqlite_db.fetch_one(
+                    "SELECT customer_id FROM customers WHERE LOWER(email) = ?",
+                    (customer_email,),
+                )
+                if cust_row:
+                    customer_id = cust_row["customer_id"]
+
             # Generate incremental ID like Rev_0001
             try:
                 df = sheets.read_sheet(self.SHEET_NAME)
@@ -126,26 +132,23 @@ class ReviewService:
                 
             review_id = f"Rev_{str(next_num).zfill(4)}"
             
-            row = [
-                review_id,
-                review_data.get("Customer_ID", ""),
-                review_data.get("Customer_Name", ""),
-                review_data.get("Customer_Email", ""),
-                timestamp,
-                review_data.get("Food_Quality", 0),
-                review_data.get("Service", 0),
-                review_data.get("Cleanliness", 0),
-                review_data.get("Value_For_Money", 0),
-                overall_experience,
-                review_data.get("Additional_Comments", ""),
-                review_type,
-                urgency,
-                "", # Assigned_To
-                "Internal Review", # Actions_Needed (Default)
-                "", # Internal_Comments
-                "New" # Status
-            ]
-            sheets.append_row(self.SHEET_NAME, row)
+            sqlite_db.insert("reviews", {
+                "review_id": review_id,
+                "customer_id": customer_id,
+                "review_datetime": timestamp,
+                "food_quality": review_data.get("Food_Quality", 0),
+                "service": review_data.get("Service", 0),
+                "cleanliness": review_data.get("Cleanliness", 0),
+                "value_for_money": review_data.get("Value_For_Money", 0),
+                "overall_experience": overall_experience,
+                "comments": review_data.get("Additional_Comments", ""),
+                "review_type": review_type,
+                "urgency": urgency,
+                "assigned_to": "",
+                "actions_needed": "Internal Review",
+                "internal_comments": "",
+                "status": "New",
+            })
             
         sheets.invalidate_cache(self.SHEET_NAME)
         return {"status": "success", "review_id": review_id}
@@ -159,13 +162,14 @@ class ReviewService:
         if df.empty or "Customer_Email" not in df.columns:
             return None
         
-        subset = df[df["Customer_Email"] == email]
+        target_email = email.strip().lower()
+        subset = df[df["Customer_Email"].astype(str).str.strip().str.lower() == target_email].copy()
         if subset.empty:
             return None
         
         # Latest by timestamp
-        subset["Review_Date_Time"] = pd.to_datetime(subset["Review_Date_Time"])
-        latest = subset.sort_values(by="Review_Date_Time", ascending=False).iloc[0]
+        subset["_parsed_dt"] = pd.to_datetime(subset["Review_Date_Time"], errors="coerce", format="mixed")
+        latest = subset.sort_values(by="_parsed_dt", ascending=False).iloc[0].drop(labels=["_parsed_dt"])
         return latest.to_dict()
 
     def get_all_reviews(self):
@@ -214,29 +218,25 @@ class ReviewService:
 
     def update_review(self, review_id: str, update_data: dict):
         """
-        Updates specific review fields from the Dashboard.
+        Updates specific review fields from the Dashboard directly in SQLite.
         [Urgency, Assigned_To, Actions_Needed, Internal_Comments, Status]
         """
-        df = sheets.read_sheet(self.SHEET_NAME)
-        if "Review_ID" not in df.columns:
-            return {"status": "error", "message": "Review_ID column not found"}
-        
-        idx = df[df["Review_ID"] == review_id].index
-        if idx.empty:
+        existing = sqlite_db.fetch_one("SELECT review_id FROM reviews WHERE review_id = ?", (review_id,))
+        if not existing:
             return {"status": "error", "message": f"Review {review_id} not found"}
-        
-        row_idx = idx[0]
-        
-        # Update only allowed columns
-        allowed_columns = ["Urgency", "Assigned_To", "Actions_Needed", "Internal_Comments", "Status"]
-        for col in allowed_columns:
-            if col in update_data:
-                df.at[row_idx, col] = update_data[col]
-        
-        # Perform partial update
-        sheets.update_sheet(self.SHEET_NAME, df, columns_to_update=allowed_columns)
+
+        col_map = {
+            "Urgency": "urgency",
+            "Assigned_To": "assigned_to",
+            "Actions_Needed": "actions_needed",
+            "Internal_Comments": "internal_comments",
+            "Status": "status",
+        }
+        sqlite_updates = {col_map[k]: v for k, v in update_data.items() if k in col_map}
+        if sqlite_updates:
+            sqlite_db.update("reviews", sqlite_updates, {"review_id": review_id})
+
         sheets.invalidate_cache(self.SHEET_NAME)
-        
         return {"status": "success", "message": f"Review {review_id} updated"}
 
 review_service = ReviewService()
@@ -248,8 +248,10 @@ reviews_router = APIRouter()
 @reviews_router.post("/submit")
 async def submit_review_api(review: ReviewSubmission):
     try:
-        result = review_service.submit_review(review.dict())
+        result = review_service.submit_review(review.model_dump())
         return result
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -281,10 +283,12 @@ async def update_review_api(
     _current_staff: dict = Depends(require_roles("master", "admin", "manager")),
 ):
     try:
-        update_dict = {k: v for k, v in review_update.dict().items() if v is not None}
+        update_dict = {k: v for k, v in review_update.model_dump().items() if v is not None}
         result = review_service.update_review(review_id, update_dict)
         if result["status"] == "error":
             raise HTTPException(status_code=404, detail=result["message"])
         return result
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

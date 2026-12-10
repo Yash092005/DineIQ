@@ -101,9 +101,22 @@ def process_single_campaign(campaign: CampaignInternal):
     # 1️⃣ Generate Campaign ID
     campaign_id = generate_campaign_id()
 
-    # 2️⃣ Compute status
-    start_dt = datetime.strptime(campaign.start_datetime, "%Y-%m-%d %H:%M")
-    end_dt = datetime.strptime(campaign.end_datetime, "%Y-%m-%d %H:%M")
+    # 2️⃣ Validate dates & template/timing counts, compute status
+    try:
+        start_dt = datetime.strptime(campaign.start_datetime, "%Y-%m-%d %H:%M")
+        end_dt = datetime.strptime(campaign.end_datetime, "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid datetime format; expected YYYY-MM-DD HH:MM")
+
+    if end_dt <= start_dt:
+        raise HTTPException(status_code=400, detail="endDateTime must be after startDateTime")
+
+    if len(campaign.message_templates) != campaign.campaign_message_count or len(campaign.message_send_timings) != campaign.campaign_message_count:
+        raise HTTPException(
+            status_code=400,
+            detail="messageTemplates and messageSendTimings length must match campaignMessageCount",
+        )
+
     status = compute_campaign_status(start_dt, end_dt)
 
     # 3️⃣ Insert into campaigns table
@@ -151,6 +164,10 @@ async def add_campaign(
             "campaign_status": status,
             "message": "Campaign created successfully (SQLite)",
         }
+    except HTTPException:
+        raise
+    except (KeyError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=f"Invalid campaign payload: {e}")
     except Exception as e:
         import traceback
         print("❌ Campaign Creation Error:")

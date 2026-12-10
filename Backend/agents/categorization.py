@@ -392,6 +392,15 @@ def compute_customer_score(insights: dict) -> int:
 # -------------------------------------------------------------------
 # 🚀 SINGLE CUSTOMER CATEGORIZATION (for order triggers)
 # -------------------------------------------------------------------
+def _ensure_df_columns(df: pd.DataFrame, expected_cols: list[str]) -> pd.DataFrame:
+    if df.empty:
+        return pd.DataFrame(columns=expected_cols)
+    for col in expected_cols:
+        if col not in df.columns:
+            df[col] = None
+    return df
+
+
 def categorize_single_customer(customer_id: str) -> bool:
     """
     Categorize a single customer based on their order history and chat history.
@@ -410,20 +419,23 @@ def categorize_single_customer(customer_id: str) -> bool:
         
         # Initialize services if not already initialized
         try:
-            sheets_client.init_service()
-            gemini_client.init_gemini()
-            gemini_client_2.init_gemini()
+            if hasattr(sheets_client, "init_service"):
+                sheets_client.init_service()
+            if GEMINI_DIETARY_LLM_INFERENCE_ENABLED:
+                gemini_client.init_gemini()
+            if GEMINI_CHAT_LLM_INFERENCE_ENABLED:
+                gemini_client_2.init_gemini()
         except Exception as e:
             # Services might already be initialized, that's okay
             print(f"ℹ️ Services initialization: {e}")
         
         # Read all necessary sheets
-        df_customers = sheets_client.read_sheet(CUSTOMER_AUTH_SHEET)
-        df_insights  = sheets_client.read_sheet(CUSTOMER_INSIGHTS_SHEET)
-        df_preferences = sheets_client.read_sheet(CUSTOMER_PREFERENCES_SHEET)
-        df_orders    = sheets_client.read_sheet(ORDERS_SHEET)
-        df_items     = sheets_client.read_sheet(ORDER_ITEMS_SHEET)
-        df_chats     = sheets_client.read_sheet(CHATS_SHEET)
+        df_customers   = _ensure_df_columns(sheets_client.read_sheet(CUSTOMER_AUTH_SHEET), ["Customer_ID", "Customer_Name", "Customer_Category"])
+        df_insights    = sheets_client.read_sheet(CUSTOMER_INSIGHTS_SHEET)
+        df_preferences = _ensure_df_columns(sheets_client.read_sheet(CUSTOMER_PREFERENCES_SHEET), ["Customer_ID", "Dietary_Type", "Preferred_Soup", "Favorite_Bun", "Dessert_Preference"])
+        df_orders      = _ensure_df_columns(sheets_client.read_sheet(ORDERS_SHEET), ["Order_ID", "Customer_ID", "Order_Price", "Order_Created_DateTime", "Order_Status"])
+        df_items       = _ensure_df_columns(sheets_client.read_sheet(ORDER_ITEMS_SHEET), ["Order_Item_ID", "Order_ID", "Item_ID", "Item_Name", "Item_Quantity", "Item_Price"])
+        df_chats       = _ensure_df_columns(sheets_client.read_sheet(CHATS_SHEET), ["Chat_ID", "Customer_ID", "Chat_Session_Text"])
         
         # Expected columns for Customer_Insights sheet
         EXPECTED_INSIGHTS_COLUMNS = [
@@ -616,18 +628,21 @@ def categorize_customers():
     print("📢 Customers Processing started ...")
 
     # Initialize LLM instance
-    sheets_client.init_service()
-    gemini_client.init_gemini()
-    gemini_client_2.init_gemini()
+    if hasattr(sheets_client, "init_service"):
+        sheets_client.init_service()
+    if GEMINI_DIETARY_LLM_INFERENCE_ENABLED:
+        gemini_client.init_gemini()
+    if GEMINI_CHAT_LLM_INFERENCE_ENABLED:
+        gemini_client_2.init_gemini()
     print("\n✅ Initialized Sheets and Gemini")
 
     # === STEP 1: Read Customer_Auth, Customer_Insights, Customer_Preferences, Orders, Order_Items & Chats sheets ===
-    df_customers = sheets_client.read_sheet(CUSTOMER_AUTH_SHEET)
-    df_insights  = sheets_client.read_sheet(CUSTOMER_INSIGHTS_SHEET)
-    df_preferences = sheets_client.read_sheet(CUSTOMER_PREFERENCES_SHEET)
-    df_orders    = sheets_client.read_sheet(ORDERS_SHEET)
-    df_items     = sheets_client.read_sheet(ORDER_ITEMS_SHEET)
-    df_chats     = sheets_client.read_sheet(CHATS_SHEET)
+    df_customers   = _ensure_df_columns(sheets_client.read_sheet(CUSTOMER_AUTH_SHEET), ["Customer_ID", "Customer_Name", "Customer_Category"])
+    df_insights    = sheets_client.read_sheet(CUSTOMER_INSIGHTS_SHEET)
+    df_preferences = _ensure_df_columns(sheets_client.read_sheet(CUSTOMER_PREFERENCES_SHEET), ["Customer_ID", "Dietary_Type", "Preferred_Soup", "Favorite_Bun", "Dessert_Preference"])
+    df_orders      = _ensure_df_columns(sheets_client.read_sheet(ORDERS_SHEET), ["Order_ID", "Customer_ID", "Order_Price", "Order_Created_DateTime", "Order_Status"])
+    df_items       = _ensure_df_columns(sheets_client.read_sheet(ORDER_ITEMS_SHEET), ["Order_Item_ID", "Order_ID", "Item_ID", "Item_Name", "Item_Quantity", "Item_Price"])
+    df_chats       = _ensure_df_columns(sheets_client.read_sheet(CHATS_SHEET), ["Chat_ID", "Customer_ID", "Chat_Session_Text"])
 
     # list of columns in Customer_Insights sheet
     EXPECTED_INSIGHTS_COLUMNS=["Customer_ID", "Customer_Name", "Dietary", "Favorites", "AOV", "Frequency", "Attitude", "Customer_Score"]

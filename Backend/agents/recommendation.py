@@ -21,6 +21,7 @@ recommendation_router = APIRouter()
 class AddonRequest(BaseModel):
     customer_email: str
     item_id: str
+    skip_pitch: bool = False
 
 class PreferencesRequest(BaseModel):
     email: str
@@ -210,10 +211,22 @@ class RecommendationAgent:
             return []
             
         try:
+            # Resolve email to Customer_ID if caller passed an email address
+            resolved_customer_id = customer_id
+            if customer_id and "@" in str(customer_id):
+                auth_rows = self.sheets_client.read_sheet_rows("Customer_Auth")
+                target_email = str(customer_id).strip().lower()
+                matched_user = next(
+                    (r for r in auth_rows if str(r.get("Customer_Email", "")).strip().lower() == target_email),
+                    None,
+                )
+                if matched_user and matched_user.get("Customer_ID"):
+                    resolved_customer_id = matched_user["Customer_ID"]
+
             # -------------------------------------------------
             # CACHE CHECK
             # -------------------------------------------------
-            cache_key = f"{customer_id}_{num_combos}"
+            cache_key = f"{resolved_customer_id}_{num_combos}"
             import pandas as pd
             import time
             current_time = time.time()
@@ -238,7 +251,7 @@ class RecommendationAgent:
                 return []
 
             # Step 2: Gather Customer Intelligence
-            customer_insights = self._gather_customer_insights(customer_id) if customer_id else {}
+            customer_insights = self._gather_customer_insights(resolved_customer_id) if resolved_customer_id else {}
             
             # Step 3: Filter based on dietary preferences (from insights)
             diet = customer_insights.get('dietary_preference', 'General')
@@ -317,7 +330,7 @@ class RecommendationAgent:
                 user_prefs = prefs_df[prefs_df['Customer_ID'].astype(str) == str(customer_id)]
                 if not user_prefs.empty:
                     latest_pref = user_prefs.iloc[-1]
-                    insights['dietary_preference'] = latest_pref.get('Dietary', 'General')
+                    insights['dietary_preference'] = latest_pref.get('Dietary_Type') or latest_pref.get('Dietary', 'General')
                     # Could extract prefered bread/beverage here too if needed
                     print(f"✅ Falling back to Customer_Preferences for {customer_id}")
                     
@@ -619,7 +632,7 @@ class RecommendationAgent:
             active = menu_df[is_active_mask]
             
             # Simple dietary filter for fallback
-            if diet in ["Vegetarian", "Jain", "Vegan"]:
+            if diet in ["Vegetarian", "Jain", "Vegan"] and "Is_Veg" in active.columns:
                 active = active[active['Is_Veg'].astype(str).str.lower() == 'true']
 
             return [
@@ -668,7 +681,8 @@ class PitchRequest(BaseModel):
 
 @recommendation_router.post("/item-addons")
 def get_item_addons(req: AddonRequest, skip_pitch: bool = False):
-    return clean_nan(recommendation_agent.get_recommendations(req.customer_email, req.item_id, skip_pitch=skip_pitch))
+    effective_skip = bool(skip_pitch or req.skip_pitch)
+    return clean_nan(recommendation_agent.get_recommendations(req.customer_email, req.item_id, skip_pitch=effective_skip))
 
 @recommendation_router.post("/ai-pitch")
 def get_ai_pitch(req: PitchRequest):
