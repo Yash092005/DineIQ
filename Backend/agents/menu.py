@@ -12,6 +12,7 @@ import re
 # import agents and services classes
 from services.dependencies import sheets as _sheets_singleton, gemini_menu as _gemini_singleton, groq_menu as _groq_singleton
 from services.clean_nan import clean_nan
+from config import EXTERNAL_MENU_TIMEOUT_SECONDS
 
 # ---------------------------------------------------------
 # Load environment variables
@@ -70,7 +71,7 @@ class MenuAgent:
         # 1. Scrape Content
         html = ""
         try:
-            response = requests.get(self.external_menu_url, timeout=15)
+            response = requests.get(self.external_menu_url, timeout=EXTERNAL_MENU_TIMEOUT_SECONDS)
             response.raise_for_status()
             html = response.text
 
@@ -871,6 +872,12 @@ def get_smart_menu_endpoint(
     return agent.get_smart_menu(email)
 
 
+import asyncio
+import threading
+
+_external_menu_sync_lock = threading.Lock()
+
+
 @menu_router.post("/sync-external")
 async def sync_external_menu(
     agent: MenuAgent = Depends(get_menu_agent),
@@ -878,12 +885,28 @@ async def sync_external_menu(
 ):
     """
     Sync menu from harvestkenya.com/menu using AI extraction.
+    Single-flight lock prevents duplicate overlapping syncs even if a client disconnects.
     """
+    from fastapi import HTTPException
+
+    if not _external_menu_sync_lock.acquire(blocking=False):
+        raise HTTPException(
+            status_code=409,
+            detail="External menu sync already in progress",
+        )
+
+    def _run_sync():
+        try:
+            return agent.sync_external_menu()
+        finally:
+            _external_menu_sync_lock.release()
+
     try:
-        result = agent.sync_external_menu()
+        result = await asyncio.to_thread(_run_sync)
         return result
+    except HTTPException:
+        raise
     except Exception as e:
-        from fastapi import HTTPException
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))

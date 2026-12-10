@@ -405,9 +405,12 @@ async def llm_chat(
         if current_user:
             role = str(current_user.get("role", "")).lower()
             if role in STAFF_ROLES:
-                customer = get_customer_details(req.clientEmail, req.clientPhone, req.clientId)
+                customer = await asyncio.to_thread(
+                    get_customer_details, req.clientEmail, req.clientPhone, req.clientId
+                )
             else:
-                customer = get_customer_details(
+                customer = await asyncio.to_thread(
+                    get_customer_details,
                     current_user.get("email") or "",
                     "",
                     current_user.get("sub") or "",
@@ -432,9 +435,9 @@ async def llm_chat(
             print("❌ User NOT Registered / Guest")
             user_context_instruction = f"User STATUS: GUEST (Unregistered).\nName provided: {real_client_name}.\nINSTRUCTION: You MUST politely suggest they SIGN UP. Warn them that 'Chat history is NOT saved for guests'. Reference the Sign Up page."
 
-        # 2️⃣ STEP 1: Classify intent with Groq
+        # 2️⃣ STEP 1: Classify intent with Groq (offloaded from event loop)
         print("🔍 Classifying intent...")
-        intent = classify_intent(req.userMessage, req.chatHistory)
+        intent = await asyncio.to_thread(classify_intent, req.userMessage, req.chatHistory)
         action  = intent.get("action", "general")
         filters = intent.get("filters", [])
         veg_only = intent.get("veg_only", False)
@@ -445,7 +448,7 @@ async def llm_chat(
         menu_text = ""
         if action in ("suggest_items", "suggest_combos"):
             try:
-                menu = fetch_filtered_menu(filters, veg_only)
+                menu = await asyncio.to_thread(fetch_filtered_menu, filters, veg_only)
                 menu_text = format_menu_for_llm(menu)
                 print(f"🍽️ {len(menu)} menu items ready for LLM")
             except Exception as e:
@@ -462,28 +465,17 @@ async def llm_chat(
             menu_text
         )
 
-        # 5️⃣ STEP 3: Parallel Groq calls for Combos and Reply
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-
+        # 5️⃣ STEP 3: Parallel Groq calls via asyncio.to_thread (never blocks event loop)
         print("🚀 Starting Groq calls...")
         if action == "suggest_combos" and menu_text:
-            combo_task = loop.run_in_executor(
-                None, generate_structured_combos, menu, menu_text, req.userMessage
+            structured_combos, ai_reply = await asyncio.gather(
+                asyncio.to_thread(generate_structured_combos, menu, menu_text, req.userMessage),
+                asyncio.to_thread(groq_client.call_groq_with_retry, reply_prompt),
             )
-            reply_task = loop.run_in_executor(
-                None, groq_client.call_groq_with_retry, reply_prompt
-            )
-            structured_combos, ai_reply = await asyncio.gather(combo_task, reply_task)
             print(f"✅ Parallel done: {len(structured_combos)} combos + reply")
         else:
             structured_combos = []
-            ai_reply = await loop.run_in_executor(
-                None, groq_client.call_groq_with_retry, reply_prompt
-            )
+            ai_reply = await asyncio.to_thread(groq_client.call_groq_with_retry, reply_prompt)
 
         if not ai_reply:
             raise Exception("Empty response from LLM")

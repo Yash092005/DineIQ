@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from typing import List, Optional, Union
@@ -295,7 +296,7 @@ async def place_order(
                 from agents.categorization import categorize_single_customer
 
                 print(f"\n🤖 Triggering categorization for customer: {customer_id}")
-                categorization_success = categorize_single_customer(customer_id)
+                categorization_success = await asyncio.to_thread(categorize_single_customer, customer_id)
 
                 if categorization_success:
                     print(f"✅ Categorization completed successfully for customer {customer_id}")

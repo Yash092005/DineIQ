@@ -6,8 +6,11 @@
 import os
 import smtplib
 import ssl
+import time
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+
+from config import SMTP_MAX_RETRIES, SMTP_TIMEOUT_SECONDS
 
 # ---------------------------------------------------------
 # Load environment variables from .env file
@@ -50,11 +53,15 @@ class GmailClient:
         body: str,
     ):
         """
-        Send a plain-text email using Gmail SMTP.
+        Send a plain-text email using Gmail SMTP with bounded timeout and
+        transient-only retry (never retries auth or validation errors).
         """
         if not self.gmail_user or not self.gmail_app_password:
             print("❌ GMAIL_USER or GMAIL_APP_PASSWORD not set in .env")
             raise ValueError("Gmail credentials not configured.")
+
+        if not to_email or not str(to_email).strip():
+            raise ValueError("Recipient email is required.")
 
         # Create message container
         msg = MIMEMultipart()
@@ -65,20 +72,40 @@ class GmailClient:
         # Attach body
         msg.attach(MIMEText(body, 'plain'))
 
-        try:
-            # Create secure SSL context
-            context = ssl.create_default_context()
-            
-            # Connect to Gmail SMTP server
-            with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
-                server.login(self.gmail_user, self.gmail_app_password)
-                server.sendmail(self.gmail_user, to_email, msg.as_string())
-                
-            print(f"✅ Email sent to {to_email}")
-            
-        except Exception as e:
-            print(f"🔥 Failed to send email: {e}")
-            raise e
+        context = ssl.create_default_context()
+        max_attempts = max(1, SMTP_MAX_RETRIES)
+
+        for attempt in range(1, max_attempts + 1):
+            try:
+                with smtplib.SMTP_SSL(
+                    "smtp.gmail.com",
+                    465,
+                    context=context,
+                    timeout=SMTP_TIMEOUT_SECONDS,
+                ) as server:
+                    server.login(self.gmail_user, self.gmail_app_password)
+                    server.sendmail(self.gmail_user, to_email, msg.as_string())
+
+                print(f"✅ Email sent to {to_email}")
+                return
+            except (
+                smtplib.SMTPAuthenticationError,
+                smtplib.SMTPRecipientsRefused,
+                smtplib.SMTPSenderRefused,
+                ValueError,
+            ) as e:
+                print(f"🔥 Permanent email failure: {e}")
+                raise
+            except (smtplib.SMTPServerDisconnected, TimeoutError, OSError) as e:
+                if attempt < max_attempts:
+                    print(f"⚠️ Transient SMTP error (attempt {attempt}/{max_attempts}): {e}")
+                    time.sleep(1)
+                else:
+                    print(f"🔥 Failed to send email after {max_attempts} attempts: {e}")
+                    raise
+            except Exception as e:
+                print(f"🔥 Failed to send email: {e}")
+                raise
 
     # -------------------------------------------------------------------
     # 🔐 Send OTP (thin wrapper)
