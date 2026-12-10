@@ -3,7 +3,8 @@
 # ---------------------------------------------------------
 # Library and Packages Import
 # ---------------------------------------------------------
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+import secrets
 import time
 import os
 
@@ -15,6 +16,7 @@ load_dotenv()
 
 from services.dependencies import sqlite_db
 from services.email import GmailClient
+from services.security import create_access_token, require_roles
 
 auth_router = APIRouter()
 
@@ -64,6 +66,8 @@ def signup(payload: dict):
         gmail_client.send_otp_email(email, otp)
 
         return {"status": "otp_sent"}
+    except HTTPException:
+        raise
     except Exception as e:
         print("🔥 SIGNUP ERROR:", str(e))
         raise HTTPException(status_code=500, detail=str(e))
@@ -152,8 +156,18 @@ def verify_otp(payload: dict):
     if not result["ok"]:
         return {"status": "error", "message": result["message"]}
 
+    access_token = create_access_token(
+        subject=result["id"],
+        role="customer",
+        user_type="customer",
+        email=email or "",
+        name=result.get("name") or "",
+    )
+
     return {
         "status": "ok",
+        "access_token": access_token,
+        "token_type": "bearer",
         "id": result.get("id"),
         "name": result["name"],
         "mobile": result["mobile"],
@@ -169,8 +183,7 @@ def verify_otp(payload: dict):
 # ------------------------------------------------------------------
 def generate_otp():
     print(">>> Generating OTP")
-    import random
-    return str(random.randint(100000, 999999))
+    return str(secrets.randbelow(900000) + 100000)
 
 def sha256(value: str) -> str:
     print(">>> Generating OTP hash")
@@ -302,7 +315,10 @@ def verify_otp_for_email(email: str, otp: str):
 # ------------------------------------------------------------------
 
 @auth_router.post("/staff/register")
-def staff_register(payload: dict):
+def staff_register(
+    payload: dict,
+    current_staff: dict = Depends(require_roles("master", "admin")),
+):
     try:
         print(">>> /auth/staff/register HIT", payload)
 
@@ -317,6 +333,8 @@ def staff_register(payload: dict):
         allowed_roles = {"admin", "manager", "chef", "staff"}
         if role not in allowed_roles:
             raise HTTPException(status_code=400, detail=f"Invalid role. Choose from: {', '.join(allowed_roles)}")
+        if role == "admin" and current_staff.get("role") != "master":
+            raise HTTPException(status_code=403, detail="Only master users can provision admin accounts")
 
         # Check for existing staff
         existing = sqlite_db.fetch_one("SELECT * FROM staff WHERE LOWER(email) = ?", (email,))
@@ -371,7 +389,7 @@ def staff_login(payload: dict):
 
             return {"status": "otp_sent", "name": user["name"], "role": user["role"]}
 
-        # ── PHONE LOGIN (no OTP, direct session) ──────────────────────────────
+        # ── PHONE LOGIN (requires OTP sent to registered email) ───────────────
         elif method == "phone":
             user = find_dashboard_user_by_phone(value)
             if not user:
@@ -379,19 +397,24 @@ def staff_login(payload: dict):
             if not user.get("is_active"):
                 return {"status": "error", "message": "This account has been deactivated. Please contact an admin."}
 
-            # Direct login — update last_login and return session
-            now_str = time.strftime("%d/%m/%Y %H:%M:%S")
-            table_name = "master" if user["type"] == "master" else "staff"
-            id_col = "master_id" if user["type"] == "master" else "staff_id"
-            
-            sqlite_db.update(table_name, {"last_login": now_str}, {id_col: user["id"]})
+            registered_email = (user.get("email") or "").strip().lower()
+            if not registered_email:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No verified email associated with this account for OTP verification.",
+                )
+
+            otp = generate_otp()
+            save_otp_for_dashboard_user(registered_email, otp)
+
+            gmail_client = GmailClient()
+            gmail_client.send_otp_email(registered_email, otp)
 
             return {
-                "status": "ok",
-                "staff_id": user["id"],
-                "name":     user["name"],
-                "email":    user.get("email", ""),
-                "role":     user["role"],
+                "status": "otp_sent",
+                "email": registered_email,
+                "name": user["name"],
+                "role": user["role"],
             }
 
         else:
@@ -419,8 +442,18 @@ def staff_verify_otp(payload: dict):
         if not result["ok"]:
             return {"status": "error", "message": result["message"]}
 
+        access_token = create_access_token(
+            subject=result["user_id"],
+            role=result["role"],
+            user_type=result["user_type"],
+            email=email,
+            name=result.get("name") or "",
+        )
+
         return {
             "status": "ok",
+            "access_token": access_token,
+            "token_type": "bearer",
             "staff_id": result["user_id"],
             "name":     result["name"],
             "email":    email,
@@ -583,8 +616,9 @@ def verify_otp_for_dashboard_user(email: str, otp: str):
     sqlite_db.update(auth_table, {"otp_hash": "", "otp_expires_at": ""}, {id_col: user["id"]})
 
     return {
-        "ok":      True,
-        "user_id": user["id"],
-        "name":    row.get("name"),
-        "role":    "master" if user["type"] == "master" else row.get("role"),
+        "ok":        True,
+        "user_id":   user["id"],
+        "user_type": user["type"],
+        "name":      row.get("name"),
+        "role":      "master" if user["type"] == "master" else row.get("role"),
     }

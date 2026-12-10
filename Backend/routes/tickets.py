@@ -1,8 +1,21 @@
 # Backend/routes/menu_tickets.py
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from typing import Optional
 from services.dependencies import sqlite_db, sheets
+from services.security import require_roles
+
+ALLOWED_MENU_COLUMNS = {
+    "item_id",
+    "name",
+    "category",
+    "base_price",
+    "low_cap_price",
+    "high_cap_price",
+    "current_price",
+    "description",
+    "is_active",
+}
 
 import json
 import uuid
@@ -15,7 +28,11 @@ tickets_router = APIRouter()
 @tickets_router.get(
 "/list")
 
-async def list_tickets(status: Optional[str] = None, creator_id: Optional[str] = None):
+async def list_tickets(
+    status: Optional[str] = None,
+    creator_id: Optional[str] = None,
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager", "chef", "staff")),
+):
 
     """List all menu tickets, optionally filtered by status or creator."""
     query = "SELECT * FROM menu_tickets"
@@ -48,7 +65,10 @@ async def list_tickets(status: Optional[str] = None, creator_id: Optional[str] =
         raise HTTPException(status_code=500, detail=str(e))
 
 @tickets_router.post("/submit")
-async def submit_ticket(request: Request):
+async def submit_ticket(
+    request: Request,
+    current_staff: dict = Depends(require_roles("master", "admin", "manager", "chef", "staff")),
+):
     """
     Submit a new menu change ticket (ADD, EDIT, DELETE).
     """
@@ -62,9 +82,9 @@ async def submit_ticket(request: Request):
         item_id = payload.get("item_id")
         rework_ticket_id = payload.get("rework_ticket_id")
         
-        creator_id   = payload.get("creator_id")
-        creator_name = payload.get("creator_name")
-        creator_role = payload.get("creator_role")
+        creator_id   = current_staff["sub"]
+        creator_name = current_staff.get("name") or payload.get("creator_name")
+        creator_role = current_staff["role"]
         proposed_data = payload.get("proposed_data", {})
 
         if ticket_type in ["EDIT", "DELETE"] and not item_id:
@@ -129,7 +149,10 @@ async def submit_ticket(request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 @tickets_router.post("/action")
-async def action_ticket(request: Request):
+async def action_ticket(
+    request: Request,
+    current_staff: dict = Depends(require_roles("master", "admin")),
+):
     """
     Admin action on a ticket (APPROVE, REJECT, REWORK).
     """
@@ -141,9 +164,9 @@ async def action_ticket(request: Request):
         if not ticket_id or action not in ["APPROVE", "REJECT", "REWORK"]:
             raise HTTPException(status_code=400, detail="ticket_id and valid action are required.")
             
-        admin_id    = payload.get("admin_id")
-        admin_name  = payload.get("admin_name")
-        admin_role  = payload.get("admin_role")
+        admin_id    = current_staff["sub"]
+        admin_name  = current_staff.get("name") or payload.get("admin_name")
+        admin_role  = current_staff["role"]
         admin_notes = payload.get("admin_notes", "")
         schedule    = payload.get("publish_schedule", "IMMEDIATE")
 
@@ -185,7 +208,10 @@ async def action_ticket(request: Request):
 @tickets_router.post(
 
 "/acknowledge")
-async def acknowledge_ticket(request: Request):
+async def acknowledge_ticket(
+    request: Request,
+    current_staff: dict = Depends(require_roles("master", "admin", "manager", "chef", "staff")),
+):
     """
     Creator acknowledges the admin's decision.
     If APPROVED: The change is merged into the live menu.
@@ -201,31 +227,36 @@ async def acknowledge_ticket(request: Request):
         ticket = sqlite_db.fetch_one("SELECT * FROM menu_tickets WHERE ticket_id = ?", (ticket_id,))
         if not ticket:
             raise HTTPException(status_code=404, detail="Ticket not found")
+
+        if ticket.get("creator_id") != current_staff["sub"] and current_staff.get("role") not in {"master", "admin"}:
+            raise HTTPException(status_code=403, detail="Only the ticket creator or an admin may acknowledge this ticket")
             
         if ticket["ticket_status"] not in ["APPROVED", "REJECTED", "NEEDS_REWORK"]:
             raise HTTPException(status_code=400, detail="Ticket must be APPROVED, REJECTED, or NEEDS_REWORK to acknowledge.")
 
         # IF APPROVED -> MERGE TO LIVE MENU
         if ticket["ticket_status"] == "APPROVED":
-            proposed_data = json.loads(ticket["proposed_data"])
+            raw_proposed = json.loads(ticket["proposed_data"])
+            proposed_data = {
+                k: v for k, v in raw_proposed.items() if k in ALLOWED_MENU_COLUMNS
+            }
             item_id = ticket["item_id"]
             ticket_type = ticket["ticket_type"]
 
             if ticket_type == "ADD":
-                # Ensure item_id doesn't exist
                 if not item_id:
                     item_id = proposed_data.get("item_id")
+                if item_id:
+                    proposed_data["item_id"] = item_id
                 
                 existing = sqlite_db.fetch_one("SELECT item_id FROM menu WHERE item_id = ?", (item_id,))
                 if existing:
-                    # If it somehow already exists, we might need a new ID or it's an error
-                    pass
+                    raise HTTPException(status_code=409, detail="Menu item already exists")
                 
                 proposed_data["version"] = 1
                 sqlite_db.insert("menu", proposed_data)
                 
             elif ticket_type == "EDIT":
-                # Get current version
                 curr = sqlite_db.fetch_one("SELECT version FROM menu WHERE item_id = ?", (item_id,))
                 new_version = (curr["version"] or 1) + 1 if curr else 1
                 proposed_data["version"] = new_version

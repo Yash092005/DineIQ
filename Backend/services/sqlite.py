@@ -1,5 +1,6 @@
 import sqlite3
 import os
+import re
 import threading
 from pathlib import Path
 from config import GOOGLE_SHEETS_SYNC
@@ -7,6 +8,14 @@ from config import GOOGLE_SHEETS_SYNC
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BACKEND_DIR / "sqliteDB" / "DineIQ_Database.db"
 DEFAULT_SCHEMA_PATH = BACKEND_DIR / "sqliteDB" / "schema.sql"
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def validate_sql_identifier(identifier: str) -> str:
+    """Validate SQL table/column identifier against strict alphanumeric+underscore pattern."""
+    if not isinstance(identifier, str) or not _IDENT_RE.match(identifier):
+        raise ValueError(f"Invalid SQL identifier: {identifier!r}")
+    return identifier
 
 
 class SQLiteClient:
@@ -131,9 +140,11 @@ class SQLiteClient:
         """
         Helper to insert a single dict into a table.
         """
-        columns = ", ".join(data.keys())
+        safe_table = validate_sql_identifier(table)
+        safe_cols = [validate_sql_identifier(k) for k in data.keys()]
+        columns = ", ".join(safe_cols)
         placeholders = ", ".join(["?"] * len(data))
-        query = f"INSERT INTO {table} ({columns}) VALUES ({placeholders})"
+        query = f"INSERT INTO {safe_table} ({columns}) VALUES ({placeholders})"
         values = tuple(data.values())
         
         with self.lock:
@@ -156,9 +167,12 @@ class SQLiteClient:
         Helper to update rows in a table.
         condition defines the WHERE clause with ANDs.
         """
-        set_clause = ", ".join([f"{k} = ?" for k in data.keys()])
-        where_clause = " AND ".join([f"{k} = ?" for k in condition.keys()])
-        query = f"UPDATE {table} SET {set_clause} WHERE {where_clause}"
+        safe_table = validate_sql_identifier(table)
+        safe_data_cols = [validate_sql_identifier(k) for k in data.keys()]
+        safe_cond_cols = [validate_sql_identifier(k) for k in condition.keys()]
+        set_clause = ", ".join([f"{k} = ?" for k in safe_data_cols])
+        where_clause = " AND ".join([f"{k} = ?" for k in safe_cond_cols])
+        query = f"UPDATE {safe_table} SET {set_clause} WHERE {where_clause}"
         values = tuple(data.values()) + tuple(condition.values())
         
         with self.lock:

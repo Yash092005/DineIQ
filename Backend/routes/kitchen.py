@@ -1,12 +1,13 @@
 # DineIQ\Backend\routes\kitchen.py
 # Kitchen Display System — Backend Routes
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 import datetime
 
 from services.dependencies import sqlite_db
+from services.security import require_roles
 
 kitchen_router = APIRouter()
 
@@ -96,7 +97,9 @@ def _elapsed_minutes(created_at: str) -> int:
 # ─────────────────────────────────────────────────────────
 
 @kitchen_router.get("/orders")
-def get_kitchen_orders():
+def get_kitchen_orders(
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager", "chef", "staff")),
+):
     """
     Returns all active orders with their items (joined with menu for name/category).
     Active = status not in (SERVED, CANCELLED, COMPLETED).
@@ -154,7 +157,10 @@ def get_kitchen_orders():
 
 
 @kitchen_router.patch("/item-status")
-def update_item_status(req: UpdateItemStatusRequest):
+def update_item_status(
+    req: UpdateItemStatusRequest,
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager", "chef", "staff")),
+):
     """Update the Kitchen status of a single order item."""
     valid = {"PENDING", "PREPARING", "READY"}
     if req.status.upper() not in valid:
@@ -191,7 +197,10 @@ def update_item_status(req: UpdateItemStatusRequest):
 
 
 @kitchen_router.patch("/order-status")
-def update_order_status(req: UpdateOrderStatusRequest):
+def update_order_status(
+    req: UpdateOrderStatusRequest,
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager", "chef", "staff")),
+):
     """Update the top-level status of an order (e.g. mark SERVED)."""
     valid = {"PENDING", "PREPARING", "READY", "SERVED", "CANCELLED", "CREATED"}
     if req.status.upper() not in valid:

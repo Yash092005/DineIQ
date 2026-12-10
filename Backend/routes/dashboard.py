@@ -1,8 +1,9 @@
 # DineIQ\Backend\routes\dashboard.py
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from services.dependencies import sheets, sqlite_db
 from services.clean_nan import clean_nan
+from services.security import require_roles
 
 dashboard_router = APIRouter()
 
@@ -98,7 +99,10 @@ def normalize_to_dashboard(rows, entity):
     return normalized
 
 @dashboard_router.get("/{entity}/list")
-async def list_dashboard_entity(entity: str):
+async def list_dashboard_entity(
+    entity: str,
+    current_staff: dict = Depends(require_roles("master", "admin", "manager", "chef", "staff")),
+):
     """
     Generic endpoint to list entities for the Dashboard.
     Available entities: menu, orders, order_items, customers, insights, preferences, activities, chats, campaigns, reviews
@@ -131,6 +135,8 @@ async def list_dashboard_entity(entity: str):
     
     try:
         e_low = entity.lower()
+        if e_low in {"staff", "customers"} and current_staff.get("role") not in {"master", "admin", "manager"}:
+            raise HTTPException(status_code=403, detail="Insufficient permissions to view this entity")
         
         # --- Specialized Joins -------------------------------------------
         
@@ -189,13 +195,17 @@ async def list_dashboard_entity(entity: str):
         
         data = sheets.read_sheet_rows(sheet_name)
         return clean_nan(data)
+    except HTTPException:
+        raise
     except Exception as e:
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
 @dashboard_router.get("/analytics/summary")
-async def get_analytics_summary():
+async def get_analytics_summary(
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager", "chef", "staff")),
+):
     """
     Aggregated stats for the Dashboard Index/Analytics page.
     """
@@ -227,7 +237,10 @@ async def get_analytics_summary():
         raise HTTPException(status_code=500, detail=str(e))
 
 @dashboard_router.post("/menu/add")
-async def add_menu_item(request: Request):
+async def add_menu_item(
+    request: Request,
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager")),
+):
     """
     Add a new menu item to SQLite.
     """
@@ -249,27 +262,33 @@ async def add_menu_item(request: Request):
             "is_active": "ACTIVE" if str(payload.get("Is_Active", "")).upper() == "ACTIVE" else "INACTIVE"
         }
         
-        # Check if exists
-        existing = sqlite_db.fetch_all(f"SELECT item_id FROM menu WHERE item_id = '{item_id}'")
+        # Check if exists (parameterized)
+        existing = sqlite_db.fetch_all("SELECT item_id FROM menu WHERE item_id = ?", (item_id,))
         if existing:
             raise HTTPException(status_code=400, detail="Item already exists")
 
         sqlite_db.insert("menu", data)
         return {"message": "Menu item added successfully", "item_id": item_id}
+    except HTTPException:
+        raise
     except Exception as e:
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
 @dashboard_router.patch("/menu/update/{item_id}")
-async def update_menu_item(item_id: str, request: Request):
+async def update_menu_item(
+    item_id: str,
+    request: Request,
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager")),
+):
     """
     Update an existing menu item in SQLite.
     """
     try:
         payload = await request.json()
         
-        existing = sqlite_db.fetch_all(f"SELECT * FROM menu WHERE item_id = '{item_id}'")
+        existing = sqlite_db.fetch_all("SELECT * FROM menu WHERE item_id = ?", (item_id,))
         if not existing:
             raise HTTPException(status_code=404, detail="Item not found")
 
@@ -286,23 +305,30 @@ async def update_menu_item(item_id: str, request: Request):
         sqlite_db.update("menu", updates, condition={"item_id": item_id})
 
         return {"message": "Menu item updated successfully", "item_id": item_id}
+    except HTTPException:
+        raise
     except Exception as e:
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
 @dashboard_router.delete("/menu/delete/{item_id}")
-async def delete_menu_item(item_id: str):
+async def delete_menu_item(
+    item_id: str,
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager")),
+):
     """
     Delete a menu item from SQLite.
     """
     try:
-        existing = sqlite_db.fetch_all(f"SELECT * FROM menu WHERE item_id = '{item_id}'")
+        existing = sqlite_db.fetch_all("SELECT * FROM menu WHERE item_id = ?", (item_id,))
         if not existing:
             raise HTTPException(status_code=404, detail="Item not found")
 
         sqlite_db.execute("DELETE FROM menu WHERE item_id = ?", (item_id,))
         return {"message": "Menu item deleted successfully", "item_id": item_id}
+    except HTTPException:
+        raise
     except Exception as e:
         import traceback
         traceback.print_exc()

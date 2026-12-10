@@ -39,47 +39,50 @@ class TestStartupPhase2(unittest.TestCase):
 
                 import main as app_main
                 importlib.reload(app_main)
-
-                with TestClient(app_main.app) as client:
-                    r_health = client.get("/health")
-                    self.assertEqual(r_health.status_code, 200)
-                    self.assertEqual(r_health.json(), {"status": "ok"})
-
-                    r_root = client.get("/")
-                    self.assertEqual(r_root.status_code, 200)
-
-                    # Core SQLite endpoints work with zero AI/Sheets keys
-                    r_summary = client.get("/dashboard/analytics/summary")
-                    self.assertEqual(r_summary.status_code, 200)
-
-                    r_kitchen = client.get("/kitchen/orders")
-                    self.assertEqual(r_kitchen.status_code, 200)
-
-                    r_staff = client.post("/auth/staff/login", json={"method": "email", "value": "nobody@test.com"})
-                    self.assertEqual(r_staff.status_code, 200)
-                    self.assertEqual(r_staff.json()["status"], "not_found")
-
-                # Verify kitchen columns exist after startup
                 from services.dependencies import sqlite_db, gemini_common, groq_common
-                order_cols = {r["name"] for r in sqlite_db.fetch_all("PRAGMA table_info(orders)")}
-                item_cols = {r["name"] for r in sqlite_db.fetch_all("PRAGMA table_info(order_items)")}
-                self.assertIn("instructions", order_cols)
-                self.assertIn("status", item_cols)
-                self.assertIn("special_instructions", item_cols)
 
-                # Lazy AI clients still raise ValueError only when invoked without keys
-                with self.assertRaises(ValueError):
-                    gemini_common.call_gemini_with_retry("hello")
-                with self.assertRaises(ValueError):
-                    groq_common.call_groq_with_retry("hello")
+                try:
+                    with TestClient(app_main.app) as client:
+                        r_health = client.get("/health")
+                        self.assertEqual(r_health.status_code, 200)
+                        self.assertEqual(r_health.json(), {"status": "ok"})
 
-                # Insert a row and restart lifespan to verify existing data is preserved
-                sqlite_db.insert("menu", {"item_id": "KEEP_1", "name": "Keep Dish", "is_active": "ACTIVE"}, queue_for_sync=False)
-                with TestClient(app_main.app) as client2:
-                    self.assertEqual(client2.get("/health").status_code, 200)
-                rows = sqlite_db.fetch_all("SELECT * FROM menu WHERE item_id = 'KEEP_1'")
-                self.assertEqual(len(rows), 1)
-                sqlite_db.close()
+                        r_root = client.get("/")
+                        self.assertEqual(r_root.status_code, 200)
+
+                        # Public core SQLite endpoint works with zero AI/Sheets keys
+                        r_coupons = client.get("/coupons")
+                        self.assertEqual(r_coupons.status_code, 200)
+
+                        # Protected endpoints enforce auth (401 without token)
+                        self.assertEqual(client.get("/dashboard/analytics/summary").status_code, 401)
+                        self.assertEqual(client.get("/kitchen/orders").status_code, 401)
+
+                        r_staff = client.post("/auth/staff/login", json={"method": "email", "value": "nobody@test.com"})
+                        self.assertEqual(r_staff.status_code, 200)
+                        self.assertEqual(r_staff.json()["status"], "not_found")
+
+                    # Verify kitchen columns exist after startup
+                    order_cols = {r["name"] for r in sqlite_db.fetch_all("PRAGMA table_info(orders)")}
+                    item_cols = {r["name"] for r in sqlite_db.fetch_all("PRAGMA table_info(order_items)")}
+                    self.assertIn("instructions", order_cols)
+                    self.assertIn("status", item_cols)
+                    self.assertIn("special_instructions", item_cols)
+
+                    # Lazy AI clients still raise ValueError only when invoked without keys
+                    with self.assertRaises(ValueError):
+                        gemini_common.call_gemini_with_retry("hello")
+                    with self.assertRaises(ValueError):
+                        groq_common.call_groq_with_retry("hello")
+
+                    # Insert a row and restart lifespan to verify existing data is preserved
+                    sqlite_db.insert("menu", {"item_id": "KEEP_1", "name": "Keep Dish", "is_active": "ACTIVE"}, queue_for_sync=False)
+                    with TestClient(app_main.app) as client2:
+                        self.assertEqual(client2.get("/health").status_code, 200)
+                    rows = sqlite_db.fetch_all("SELECT * FROM menu WHERE item_id = 'KEEP_1'")
+                    self.assertEqual(len(rows), 1)
+                finally:
+                    sqlite_db.close()
             finally:
                 for k, v in saved_env.items():
                     if v is None:

@@ -2,11 +2,12 @@
 
 import uuid
 from datetime import datetime
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from services.dependencies import sheets
 from services.clean_nan import clean_nan
+from services.security import require_roles
 
 # --- Pydantic Models ---
 
@@ -253,7 +254,9 @@ async def submit_review_api(review: ReviewSubmission):
         raise HTTPException(status_code=500, detail=str(e))
 
 @reviews_router.get("/list")
-async def list_reviews_api():
+async def list_reviews_api(
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager")),
+):
     try:
         reviews = review_service.get_all_reviews()
         return reviews
@@ -272,7 +275,11 @@ async def get_latest_review_api(email: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 @reviews_router.patch("/update/{review_id}")
-async def update_review_api(review_id: str, review_update: ReviewUpdate):
+async def update_review_api(
+    review_id: str,
+    review_update: ReviewUpdate,
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager")),
+):
     try:
         update_dict = {k: v for k, v in review_update.dict().items() if v is not None}
         result = review_service.update_review(review_id, update_dict)

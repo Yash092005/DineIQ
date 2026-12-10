@@ -1,6 +1,7 @@
 import pandas as pd
 import datetime
 from services.clean_nan import clean_nan
+from services.sqlite import validate_sql_identifier
 
 class DbCompat:
     def __init__(self, sqlite_db):
@@ -201,8 +202,10 @@ class DbCompat:
         return clean_nan(self.read_sheet(sheet_name))
         
     def _update_or_insert(self, table: str, keys: dict, data: dict):
-        where = " AND ".join([f"{k} = ?" for k in keys.keys()])
-        row = self.sqlite_db.fetch_one(f"SELECT * FROM {table} WHERE {where}", tuple(keys.values()))
+        safe_table = validate_sql_identifier(table)
+        safe_keys = [validate_sql_identifier(k) for k in keys.keys()]
+        where = " AND ".join([f"{k} = ?" for k in safe_keys])
+        row = self.sqlite_db.fetch_one(f"SELECT * FROM {safe_table} WHERE {where}", tuple(keys.values()))
         if row:
             self.sqlite_db.update(table, data, keys)
         else:

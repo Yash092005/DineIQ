@@ -23,6 +23,7 @@ load_dotenv()
 # FastAPI router
 # ---------------------------------------------------------
 from fastapi import APIRouter, Depends
+from services.security import require_roles
 menu_router = APIRouter()
 
 # ---------------------------------------------------------
@@ -869,7 +870,10 @@ def get_smart_menu_endpoint(
 
 
 @menu_router.post("/sync-external")
-async def sync_external_menu(agent: MenuAgent = Depends(get_menu_agent)):
+async def sync_external_menu(
+    agent: MenuAgent = Depends(get_menu_agent),
+    _current_staff: dict = Depends(require_roles("master", "admin")),
+):
     """
     Sync menu from harvestkenya.com/menu using AI extraction.
     """

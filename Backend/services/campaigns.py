@@ -7,7 +7,7 @@ import os
 import re
 from typing import List
 from datetime import datetime
-from fastapi import APIRouter, Request, HTTPException
+from fastapi import APIRouter, Depends, Request, HTTPException
 from pydantic import BaseModel, Field
 
 # ---------------------------------------------------------
@@ -20,6 +20,7 @@ load_dotenv()
 # SQLite Database Client
 # ---------------------------------------------------------
 from services.dependencies import sqlite_db
+from services.security import require_roles
 
 # ---------------------------------------------------------
 # Router
@@ -133,7 +134,10 @@ def process_single_campaign(campaign: CampaignInternal):
 # 🚀 API: Add Campaign
 # ---------------------------------------------------------
 @campaigns_router.post("/add")
-async def add_campaign(request: Request):
+async def add_campaign(
+    request: Request,
+    _current_staff: dict = Depends(require_roles("master", "admin", "manager")),
+):
     try:
         print("\n🔥 /campaigns/add endpoint HIT")
         payload = await request.json()
