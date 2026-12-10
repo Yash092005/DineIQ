@@ -3,7 +3,7 @@ PRAGMA foreign_keys = ON;
 -- ======================
 -- CUSTOMERS
 -- ======================
-CREATE TABLE customers (
+CREATE TABLE IF NOT EXISTS customers (
     customer_id TEXT PRIMARY KEY,
     name TEXT,
     email TEXT,
@@ -18,7 +18,7 @@ CREATE TABLE customers (
 -- ======================
 -- CUSTOMER AUTH (separate for security)
 -- ======================
-CREATE TABLE customer_auth (
+CREATE TABLE IF NOT EXISTS customer_auth (
     customer_id TEXT PRIMARY KEY,
     otp_hash TEXT,
     otp_expires_at TEXT,
@@ -28,7 +28,7 @@ CREATE TABLE customer_auth (
 -- ======================
 -- MENU
 -- ======================
-CREATE TABLE menu (
+CREATE TABLE IF NOT EXISTS menu (
     item_id TEXT PRIMARY KEY,
     name TEXT,
     category TEXT,
@@ -37,13 +37,14 @@ CREATE TABLE menu (
     high_cap_price REAL,
     current_price REAL,
     description TEXT,
-    is_active INTEGER
+    is_active TEXT DEFAULT 'ACTIVE',
+    version INTEGER DEFAULT 1
 );
 
 -- ======================
 -- ORDERS
 -- ======================
-CREATE TABLE orders (
+CREATE TABLE IF NOT EXISTS orders (
     order_id TEXT PRIMARY KEY,
     customer_id TEXT,
     order_price REAL,
@@ -57,7 +58,7 @@ CREATE TABLE orders (
 -- ======================
 -- ORDER ITEMS
 -- ======================
-CREATE TABLE order_items (
+CREATE TABLE IF NOT EXISTS order_items (
     order_item_id TEXT PRIMARY KEY,
     order_id TEXT,
     item_id TEXT,
@@ -72,7 +73,7 @@ CREATE TABLE order_items (
 -- ======================
 -- CUSTOMER PREFERENCES
 -- ======================
-CREATE TABLE customer_preferences (
+CREATE TABLE IF NOT EXISTS customer_preferences (
     customer_id TEXT PRIMARY KEY,
     dietary_type TEXT,
     preferred_soup TEXT,
@@ -85,7 +86,7 @@ CREATE TABLE customer_preferences (
 -- ======================
 -- CUSTOMER ACTIVITIES
 -- ======================
-CREATE TABLE customer_activities (
+CREATE TABLE IF NOT EXISTS customer_activities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     customer_id TEXT,
     activities TEXT,
@@ -97,7 +98,7 @@ CREATE TABLE customer_activities (
 -- ======================
 -- CUSTOMER INSIGHTS
 -- ======================
-CREATE TABLE customer_insights (
+CREATE TABLE IF NOT EXISTS customer_insights (
     customer_id TEXT PRIMARY KEY,
     dietary TEXT,
     favorites TEXT,
@@ -111,7 +112,7 @@ CREATE TABLE customer_insights (
 -- ======================
 -- REVIEWS
 -- ======================
-CREATE TABLE reviews (
+CREATE TABLE IF NOT EXISTS reviews (
     review_id TEXT PRIMARY KEY,
     customer_id TEXT,
     review_datetime TEXT,
@@ -133,7 +134,7 @@ CREATE TABLE reviews (
 -- ======================
 -- CHATS
 -- ======================
-CREATE TABLE chats (
+CREATE TABLE IF NOT EXISTS chats (
     chat_id TEXT PRIMARY KEY,
     customer_id TEXT,
     chat_datetime TEXT,
@@ -144,7 +145,7 @@ CREATE TABLE chats (
 -- ======================
 -- CAMPAIGNS
 -- ======================
-CREATE TABLE campaigns (
+CREATE TABLE IF NOT EXISTS campaigns (
     campaign_id TEXT PRIMARY KEY,
     text TEXT,
     target_customer_category TEXT,
@@ -176,8 +177,32 @@ CREATE TABLE campaigns (
 );
 
 -- INDEXES
-CREATE INDEX idx_orders_customer ON orders(customer_id);
-CREATE INDEX idx_order_items_order ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+
+-- ======================
+-- MASTER / ADMIN OVERRIDE USERS
+-- ======================
+CREATE TABLE IF NOT EXISTS master (
+    master_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE,
+    phone TEXT UNIQUE,
+    role TEXT NOT NULL DEFAULT 'master',
+    is_active INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    last_login TEXT
+);
+
+-- ======================
+-- MASTER AUTH
+-- ======================
+CREATE TABLE IF NOT EXISTS master_auth (
+    master_id TEXT PRIMARY KEY,
+    otp_hash TEXT,
+    otp_expires_at TEXT,
+    FOREIGN KEY (master_id) REFERENCES master(master_id)
+);
 
 -- ======================
 -- STAFF / DASHBOARD USERS
@@ -206,9 +231,6 @@ CREATE TABLE IF NOT EXISTS staff_auth (
 
 -- ✅ TICKETING SYSTEM (Admin Approval Workflow)
 -- ------------------------------------------------------------------
-
--- Add version to menu table
-ALTER TABLE menu ADD COLUMN version INTEGER DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS menu_tickets (
     ticket_id TEXT PRIMARY KEY,

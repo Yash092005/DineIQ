@@ -1,19 +1,34 @@
 import sqlite3
 import os
 import threading
+from pathlib import Path
 from config import GOOGLE_SHEETS_SYNC
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_DB_PATH = BACKEND_DIR / "sqliteDB" / "DineIQ_Database.db"
+DEFAULT_SCHEMA_PATH = BACKEND_DIR / "sqliteDB" / "schema.sql"
+
 
 class SQLiteClient:
     """
     Singleton class to manage SQLite connection in WAL mode.
     Maintains a single connection to DineIQ_Database.db.
     """
-    def __init__(self, db_path: str = "sqliteDB/DineIQ_Database.db"):
-        self.db_path = db_path
+    def __init__(self, db_path: str | None = None):
+        resolved_path = db_path or os.getenv("DB_PATH") or str(DEFAULT_DB_PATH)
+        self.db_path = resolved_path
+
+        is_uri = self.db_path.startswith("file:")
+        if self.db_path != ":memory:" and not is_uri:
+            parent_dir = os.path.dirname(os.path.abspath(self.db_path))
+            if parent_dir:
+                os.makedirs(parent_dir, exist_ok=True)
+
         # Using check_same_thread=False because FastAPI routes run in different worker threads,
         # but SQLite is safe in WAL mode if we manage transactions correctly.
         self.conn = sqlite3.connect(
             self.db_path,
+            uri=is_uri,
             check_same_thread=False,
             isolation_level=None # Autocommit mode
         )
@@ -26,6 +41,57 @@ class SQLiteClient:
         # In-memory queue for progressive sync
         # Items are dicts: {"table": str, "action": "INSERT"|"UPDATE"|"DELETE", "data": dict, "condition": dict}
         self.sync_queue = []
+
+    def ensure_schema(self, schema_path: str | None = None) -> bool:
+        """
+        Safely and atomically initialize schema on a brand-new/empty database only.
+        Never drops, deletes, or runs migrations on an existing populated database.
+        Returns True if schema was applied, False if tables already existed.
+        """
+        target_schema = Path(schema_path) if schema_path else DEFAULT_SCHEMA_PATH
+        with self.lock:
+            cursor = self.conn.cursor()
+            cursor.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+            existing_tables = cursor.fetchall()
+
+            if existing_tables:
+                cursor.close()
+                return False
+
+            schema_sql = target_schema.read_text(encoding="utf-8")
+            statements = []
+            buffer = ""
+            for line in schema_sql.splitlines(keepends=True):
+                stripped = line.strip()
+                if not buffer and (not stripped or stripped.startswith("--")):
+                    continue
+                buffer += line
+                if sqlite3.complete_statement(buffer):
+                    stmt = buffer.strip()
+                    if stmt and not stmt.upper().startswith("PRAGMA"):
+                        statements.append(stmt)
+                    buffer = ""
+            if buffer.strip() and not buffer.strip().upper().startswith("PRAGMA"):
+                statements.append(buffer.strip())
+
+            try:
+                cursor.execute("BEGIN")
+                for stmt in statements:
+                    cursor.execute(stmt)
+                cursor.execute("COMMIT")
+            except Exception:
+                try:
+                    cursor.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            finally:
+                cursor.close()
+
+            self._setup_pragmas()
+            return True
 
     def _setup_pragmas(self):
         cursor = self.conn.cursor()
