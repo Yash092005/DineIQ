@@ -36,10 +36,10 @@ class ReviewUpdate(BaseModel):
 class ReviewService:
     SHEET_NAME = "Customer_Reviews"
     COLUMNS = [
-        "Review_ID", "Customer_ID", "Customer_Name", "Customer_Email", 
-        "Review_Date_Time", "Food_Quality", "Service", "Cleanliness", 
-        "Value_For_Money", "Overall_Experience", "Additional_Comments", 
-        "Review_Type", "Urgency", "Assigned_To", "Actions_Needed", 
+        "Review_ID", "Customer_ID", "Customer_Name", "Customer_Email",
+        "Review_Date_Time", "Food_Quality", "Service", "Cleanliness",
+        "Value_For_Money", "Overall_Experience", "Additional_Comments",
+        "Review_Type", "Urgency", "Assigned_To", "Actions_Needed",
         "Internal_Comments", "Status"
     ]
 
@@ -65,21 +65,59 @@ class ReviewService:
         """
         review_id = review_data.get("Review_ID")
         is_update = bool(review_id)
-        
+
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         overall_experience = review_data.get("Overall_Experience")
         review_type = review_data.get("Review_Type", "Appreciation")
         urgency = self.calculate_urgency(overall_experience, review_type)
-        
-        if is_update:
-            # Update only the target review row directly in SQLite (no full-table rewrite)
-            existing = sqlite_db.fetch_one("SELECT review_id FROM reviews WHERE review_id = ?", (review_id,))
-            if not existing:
-                return {"status": "error", "message": f"Review {review_id} not found"}
 
-            sqlite_db.update(
-                "reviews",
-                {
+        with sqlite_db.transaction():
+            if is_update:
+                # Update only the target review row directly in SQLite (no full-table rewrite)
+                existing = sqlite_db.fetch_one("SELECT review_id FROM reviews WHERE review_id = ?", (review_id,))
+                if not existing:
+                    return {"status": "error", "message": f"Review {review_id} not found"}
+
+                sqlite_db.update(
+                    "reviews",
+                    {
+                        "review_datetime": timestamp,
+                        "food_quality": review_data.get("Food_Quality", 0),
+                        "service": review_data.get("Service", 0),
+                        "cleanliness": review_data.get("Cleanliness", 0),
+                        "value_for_money": review_data.get("Value_For_Money", 0),
+                        "overall_experience": overall_experience,
+                        "comments": review_data.get("Additional_Comments", ""),
+                        "review_type": review_type,
+                        "urgency": urgency,
+                        "assigned_to": "",
+                        "actions_needed": "Internal Review",
+                        "internal_comments": "",
+                        "status": "New",
+                    },
+                    {"review_id": review_id},
+                )
+            else:
+                # Create mode: resolve Customer_ID safely (NULL if unregistered to satisfy FK)
+                customer_id = (review_data.get("Customer_ID") or "").strip() or None
+                customer_email = (review_data.get("Customer_Email") or "").strip().lower()
+                if customer_id:
+                    exists = sqlite_db.fetch_one("SELECT customer_id FROM customers WHERE customer_id = ?", (customer_id,))
+                    if not exists:
+                        customer_id = None
+                if not customer_id and customer_email:
+                    cust_row = sqlite_db.fetch_one(
+                        "SELECT customer_id FROM customers WHERE LOWER(email) = ?",
+                        (customer_email,),
+                    )
+                    if cust_row:
+                        customer_id = cust_row["customer_id"]
+
+                review_id = sqlite_db.next_sequential_id("reviews", "review_id", "Rev_", width=4)
+
+                sqlite_db.insert("reviews", {
+                    "review_id": review_id,
+                    "customer_id": customer_id,
                     "review_datetime": timestamp,
                     "food_quality": review_data.get("Food_Quality", 0),
                     "service": review_data.get("Service", 0),
@@ -93,63 +131,8 @@ class ReviewService:
                     "actions_needed": "Internal Review",
                     "internal_comments": "",
                     "status": "New",
-                },
-                {"review_id": review_id},
-            )
-        else:
-            # Create mode: resolve Customer_ID safely (NULL if unregistered to satisfy FK)
-            customer_id = (review_data.get("Customer_ID") or "").strip() or None
-            customer_email = (review_data.get("Customer_Email") or "").strip().lower()
-            if customer_id:
-                exists = sqlite_db.fetch_one("SELECT customer_id FROM customers WHERE customer_id = ?", (customer_id,))
-                if not exists:
-                    customer_id = None
-            if not customer_id and customer_email:
-                cust_row = sqlite_db.fetch_one(
-                    "SELECT customer_id FROM customers WHERE LOWER(email) = ?",
-                    (customer_email,),
-                )
-                if cust_row:
-                    customer_id = cust_row["customer_id"]
+                })
 
-            # Generate incremental ID like Rev_0001
-            try:
-                df = sheets.read_sheet(self.SHEET_NAME)
-                if not df.empty and "Review_ID" in df.columns:
-                    existing_ids = df["Review_ID"].tolist()
-                    nums = []
-                    for rid in existing_ids:
-                        if isinstance(rid, str) and rid.startswith("Rev_"):
-                            try:
-                                nums.append(int(rid.split("_")[1]))
-                            except (ValueError, IndexError):
-                                pass
-                    next_num = max(nums) + 1 if nums else 1
-                else:
-                    next_num = 1
-            except Exception:
-                next_num = 1
-                
-            review_id = f"Rev_{str(next_num).zfill(4)}"
-            
-            sqlite_db.insert("reviews", {
-                "review_id": review_id,
-                "customer_id": customer_id,
-                "review_datetime": timestamp,
-                "food_quality": review_data.get("Food_Quality", 0),
-                "service": review_data.get("Service", 0),
-                "cleanliness": review_data.get("Cleanliness", 0),
-                "value_for_money": review_data.get("Value_For_Money", 0),
-                "overall_experience": overall_experience,
-                "comments": review_data.get("Additional_Comments", ""),
-                "review_type": review_type,
-                "urgency": urgency,
-                "assigned_to": "",
-                "actions_needed": "Internal Review",
-                "internal_comments": "",
-                "status": "New",
-            })
-            
         sheets.invalidate_cache(self.SHEET_NAME)
         return {"status": "success", "review_id": review_id}
 
@@ -161,12 +144,12 @@ class ReviewService:
         df = sheets.read_sheet(self.SHEET_NAME)
         if df.empty or "Customer_Email" not in df.columns:
             return None
-        
+
         target_email = email.strip().lower()
         subset = df[df["Customer_Email"].astype(str).str.strip().str.lower() == target_email].copy()
         if subset.empty:
             return None
-        
+
         # Latest by timestamp
         subset["_parsed_dt"] = pd.to_datetime(subset["Review_Date_Time"], errors="coerce", format="mixed")
         latest = subset.sort_values(by="_parsed_dt", ascending=False).iloc[0].drop(labels=["_parsed_dt"])
@@ -185,7 +168,7 @@ class ReviewService:
                 ORDER BY r.review_datetime DESC
             """
             rows = sqlite_db.fetch_all(query)
-            
+
             # Map to legacy names for frontend compatibility
             legacy_rows = []
             for r in rows:

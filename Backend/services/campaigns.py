@@ -45,17 +45,7 @@ class CampaignInternal(BaseModel):
 # Utilities
 # ---------------------------------------------------------
 def generate_campaign_id() -> str:
-    rows = sqlite_db.fetch_all("SELECT campaign_id FROM campaigns")
-    existing_ids = [r["campaign_id"] for r in rows if r["campaign_id"]]
-    
-    pattern = re.compile(r"Cmp_(\d+)")
-    nums = [
-        int(pattern.search(cid).group(1))
-        for cid in existing_ids
-        if cid and pattern.search(cid)
-    ]
-    next_id = max(nums) + 1 if nums else 1
-    return f"Cmp_{next_id:04d}"
+    return sqlite_db.next_sequential_id("campaigns", "campaign_id", "Cmp_", width=4)
 
 
 def compute_campaign_status(start_dt: datetime, end_dt: datetime) -> str:
@@ -97,11 +87,7 @@ def normalize_frontend_campaign(payload: dict) -> CampaignInternal:
 # Core processor
 # ---------------------------------------------------------
 def process_single_campaign(campaign: CampaignInternal):
-    
-    # 1️⃣ Generate Campaign ID
-    campaign_id = generate_campaign_id()
-
-    # 2️⃣ Validate dates & template/timing counts, compute status
+    # 1️⃣ Validate dates & template/timing counts, compute status
     try:
         start_dt = datetime.strptime(campaign.start_datetime, "%Y-%m-%d %H:%M")
         end_dt = datetime.strptime(campaign.end_datetime, "%Y-%m-%d %H:%M")
@@ -119,26 +105,28 @@ def process_single_campaign(campaign: CampaignInternal):
 
     status = compute_campaign_status(start_dt, end_dt)
 
-    # 3️⃣ Insert into campaigns table
-    campaign_data = {
-        "campaign_id": campaign_id,
-        "text": campaign.campaign_text,
-        "target_customer_category": campaign.target_customer_category,
-        "start_datetime": campaign.start_datetime,
-        "end_datetime": campaign.end_datetime,
-        "message_count": campaign.campaign_message_count,
-        "campaign_type": campaign.campaign_type or "",
-        "status": status
-    }
-    
-    # Add templates and timings to the same row
-    for i in range(10):
-        template = campaign.message_templates[i] if i < len(campaign.message_templates) else ""
-        timing = campaign.message_send_timings[i] if i < len(campaign.message_send_timings) else ""
-        campaign_data[f"message_template_{i+1}"] = template
-        campaign_data[f"message_send_timing_{i+1}"] = timing
+    # 2️⃣ Atomically allocate Campaign ID and insert into campaigns table
+    with sqlite_db.transaction():
+        campaign_id = generate_campaign_id()
+        campaign_data = {
+            "campaign_id": campaign_id,
+            "text": campaign.campaign_text,
+            "target_customer_category": campaign.target_customer_category,
+            "start_datetime": campaign.start_datetime,
+            "end_datetime": campaign.end_datetime,
+            "message_count": campaign.campaign_message_count,
+            "campaign_type": campaign.campaign_type or "",
+            "status": status
+        }
 
-    sqlite_db.insert("campaigns", campaign_data)
+        # Add templates and timings to the same row
+        for i in range(10):
+            template = campaign.message_templates[i] if i < len(campaign.message_templates) else ""
+            timing = campaign.message_send_timings[i] if i < len(campaign.message_send_timings) else ""
+            campaign_data[f"message_template_{i+1}"] = template
+            campaign_data[f"message_send_timing_{i+1}"] = timing
+
+        sqlite_db.insert("campaigns", campaign_data)
 
     return campaign_id, status
 

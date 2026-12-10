@@ -101,7 +101,7 @@ def signup(payload: dict, request: Request):
         # --- No conflicts, proceed ---
         otp = generate_otp()
         save_otp_for_email(email, otp, name=name, mobile=mobile, table_number=table_number)
-        
+
         gmail_client = GmailClient()
         gmail_client.send_otp_email(email, otp)
 
@@ -254,14 +254,7 @@ def update_last_login_by_phone(phone: str):
     sqlite_db.update("customers", {"last_login": now_str}, {"phone": str(phone).strip()})
 
 def generate_next_customer_id() -> str:
-    row = sqlite_db.fetch_one("SELECT customer_id FROM customers ORDER BY customer_id DESC LIMIT 1")
-    if row and row["customer_id"] and row["customer_id"].startswith("Cust_"):
-        import re
-        match = re.search(r"(\d+)", row["customer_id"])
-        if match:
-            num = int(match.group(1))
-            return f"Cust_{num + 1:04d}"
-    return "Cust_0001"
+    return sqlite_db.next_sequential_id("customers", "customer_id", "Cust_", width=4)
 
 def save_otp_for_email(email: str, otp: str, name=None, mobile=None, table_number=None):
     print(">>> Saving OTP for customer")
@@ -270,50 +263,51 @@ def save_otp_for_email(email: str, otp: str, name=None, mobile=None, table_numbe
     expiry = now + 300
     email_clean = email.strip().lower()
 
-    row = sqlite_db.fetch_one("SELECT customer_id FROM customers WHERE LOWER(email) = ?", (email_clean,))
-    
-    if row:
-        c_id = row["customer_id"]
-        if table_number:
-            sqlite_db.update("customers", {"table_number": table_number}, {"customer_id": c_id})
-        
-        auth_row = sqlite_db.fetch_one("SELECT * FROM customer_auth WHERE customer_id = ?", (c_id,))
-        if auth_row:
-            last_sent = int(auth_row.get("otp_sent_at") or 0)
-            if last_sent and (now - last_sent) < OTP_RESEND_COOLDOWN_SECONDS:
-                raise HTTPException(status_code=429, detail="Please wait before requesting another OTP.")
-            sqlite_db.update(
-                "customer_auth",
-                {"otp_hash": otp_hash, "otp_expires_at": expiry, "otp_attempts": 0, "otp_sent_at": now},
-                {"customer_id": c_id},
-            )
+    with sqlite_db.transaction():
+        row = sqlite_db.fetch_one("SELECT customer_id FROM customers WHERE LOWER(email) = ?", (email_clean,))
+
+        if row:
+            c_id = row["customer_id"]
+            if table_number:
+                sqlite_db.update("customers", {"table_number": table_number}, {"customer_id": c_id})
+
+            auth_row = sqlite_db.fetch_one("SELECT * FROM customer_auth WHERE customer_id = ?", (c_id,))
+            if auth_row:
+                last_sent = int(auth_row.get("otp_sent_at") or 0)
+                if last_sent and (now - last_sent) < OTP_RESEND_COOLDOWN_SECONDS:
+                    raise HTTPException(status_code=429, detail="Please wait before requesting another OTP.")
+                sqlite_db.update(
+                    "customer_auth",
+                    {"otp_hash": otp_hash, "otp_expires_at": expiry, "otp_attempts": 0, "otp_sent_at": now},
+                    {"customer_id": c_id},
+                )
+            else:
+                sqlite_db.insert(
+                    "customer_auth",
+                    {"customer_id": c_id, "otp_hash": otp_hash, "otp_expires_at": expiry, "otp_attempts": 0, "otp_sent_at": now},
+                )
         else:
-            sqlite_db.insert(
-                "customer_auth",
-                {"customer_id": c_id, "otp_hash": otp_hash, "otp_expires_at": expiry, "otp_attempts": 0, "otp_sent_at": now},
-            )
-    else:
-        # New signup
-        c_id = generate_next_customer_id()
-        now_str = time.strftime("%d/%m/%Y %H:%M:%S")
-        sqlite_db.insert("customers", {
-            "customer_id": c_id,
-            "name": name or "",
-            "email": email_clean,
-            "phone": mobile or "",
-            "date_of_birth": "",
-            "customer_category": "",
-            "table_number": table_number or "",
-            "created_at": now_str,
-            "last_login": ""
-        })
-        sqlite_db.insert("customer_auth", {
-            "customer_id": c_id,
-            "otp_hash": otp_hash,
-            "otp_expires_at": expiry,
-            "otp_attempts": 0,
-            "otp_sent_at": now,
-        })
+            # New signup
+            c_id = generate_next_customer_id()
+            now_str = time.strftime("%d/%m/%Y %H:%M:%S")
+            sqlite_db.insert("customers", {
+                "customer_id": c_id,
+                "name": name or "",
+                "email": email_clean,
+                "phone": mobile or "",
+                "date_of_birth": "",
+                "customer_category": "",
+                "table_number": table_number or "",
+                "created_at": now_str,
+                "last_login": ""
+            })
+            sqlite_db.insert("customer_auth", {
+                "customer_id": c_id,
+                "otp_hash": otp_hash,
+                "otp_expires_at": expiry,
+                "otp_attempts": 0,
+                "otp_sent_at": now,
+            })
 
 def verify_otp_for_email(email: str, otp: str):
     entered_hash = sha256(otp)
@@ -322,8 +316,8 @@ def verify_otp_for_email(email: str, otp: str):
 
     row = sqlite_db.fetch_one("""
         SELECT c.*, a.otp_hash, a.otp_expires_at, COALESCE(a.otp_attempts, 0) AS otp_attempts
-        FROM customers c 
-        LEFT JOIN customer_auth a ON c.customer_id = a.customer_id 
+        FROM customers c
+        LEFT JOIN customer_auth a ON c.customer_id = a.customer_id
         WHERE LOWER(c.email) = ?
     """, (email_clean,))
 
@@ -531,24 +525,10 @@ def staff_verify_otp(payload: dict):
         raise HTTPException(status_code=500, detail=str(e))
 
 def generate_next_staff_id() -> str:
-    row = sqlite_db.fetch_one("SELECT staff_id FROM staff WHERE staff_id LIKE 'Staff_%' ORDER BY staff_id DESC LIMIT 1")
-    if row and row["staff_id"]:
-        import re
-        match = re.search(r"(\d+)", row["staff_id"])
-        if match:
-            num = int(match.group(1))
-            return f"Staff_{num + 1:04d}"
-    return "Staff_0001"
+    return sqlite_db.next_sequential_id("staff", "staff_id", "Staff_", width=4)
 
 def generate_next_master_id() -> str:
-    row = sqlite_db.fetch_one("SELECT master_id FROM master WHERE master_id LIKE 'master_%' ORDER BY master_id DESC LIMIT 1")
-    if row and row["master_id"]:
-        import re
-        match = re.search(r"(\d+)", row["master_id"])
-        if match:
-            num = int(match.group(1))
-            return f"master_{num + 1:04d}"
-    return "master_0001"
+    return sqlite_db.next_sequential_id("master", "master_id", "master_", width=4)
 
 
 def find_dashboard_user_by_email(email: str):
@@ -617,48 +597,49 @@ def save_otp_for_dashboard_user(email: str, otp: str, name=None, phone=None, rol
     expiry      = now + 300
     email_clean = email.strip().lower()
 
-    user = find_dashboard_user_by_email(email_clean)
+    with sqlite_db.transaction():
+        user = find_dashboard_user_by_email(email_clean)
 
-    if user:
-        u_id = user["id"]
-        auth_table = "master_auth" if user["type"] == "master" else "staff_auth"
-        id_col = "master_id" if user["type"] == "master" else "staff_id"
-        
-        auth_row = sqlite_db.fetch_one(f"SELECT * FROM {auth_table} WHERE {id_col} = ?", (u_id,))
-        if auth_row:
-            last_sent = int(auth_row.get("otp_sent_at") or 0)
-            if last_sent and (now - last_sent) < OTP_RESEND_COOLDOWN_SECONDS:
-                raise HTTPException(status_code=429, detail="Please wait before requesting another OTP.")
-            sqlite_db.update(
-                auth_table,
-                {"otp_hash": otp_hash, "otp_expires_at": expiry, "otp_attempts": 0, "otp_sent_at": now},
-                {id_col: u_id},
-            )
+        if user:
+            u_id = user["id"]
+            auth_table = "master_auth" if user["type"] == "master" else "staff_auth"
+            id_col = "master_id" if user["type"] == "master" else "staff_id"
+
+            auth_row = sqlite_db.fetch_one(f"SELECT * FROM {auth_table} WHERE {id_col} = ?", (u_id,))
+            if auth_row:
+                last_sent = int(auth_row.get("otp_sent_at") or 0)
+                if last_sent and (now - last_sent) < OTP_RESEND_COOLDOWN_SECONDS:
+                    raise HTTPException(status_code=429, detail="Please wait before requesting another OTP.")
+                sqlite_db.update(
+                    auth_table,
+                    {"otp_hash": otp_hash, "otp_expires_at": expiry, "otp_attempts": 0, "otp_sent_at": now},
+                    {id_col: u_id},
+                )
+            else:
+                sqlite_db.insert(
+                    auth_table,
+                    {id_col: u_id, "otp_hash": otp_hash, "otp_expires_at": expiry, "otp_attempts": 0, "otp_sent_at": now},
+                )
         else:
-            sqlite_db.insert(
-                auth_table,
-                {id_col: u_id, "otp_hash": otp_hash, "otp_expires_at": expiry, "otp_attempts": 0, "otp_sent_at": now},
-            )
-    else:
-        s_id     = generate_next_staff_id()
-        now_str  = time.strftime("%d/%m/%Y %H:%M:%S")
-        sqlite_db.insert("staff", {
-            "staff_id":   s_id,
-            "name":       name or "",
-            "email":      email_clean,
-            "phone":      phone or "",
-            "role":       role,
-            "is_active":  1,
-            "created_at": now_str,
-            "last_login": "",
-        })
-        sqlite_db.insert("staff_auth", {
-            "staff_id":       s_id,
-            "otp_hash":       otp_hash,
-            "otp_expires_at": expiry,
-            "otp_attempts":   0,
-            "otp_sent_at":    now,
-        })
+            s_id     = generate_next_staff_id()
+            now_str  = time.strftime("%d/%m/%Y %H:%M:%S")
+            sqlite_db.insert("staff", {
+                "staff_id":   s_id,
+                "name":       name or "",
+                "email":      email_clean,
+                "phone":      phone or "",
+                "role":       role,
+                "is_active":  1,
+                "created_at": now_str,
+                "last_login": "",
+            })
+            sqlite_db.insert("staff_auth", {
+                "staff_id":       s_id,
+                "otp_hash":       otp_hash,
+                "otp_expires_at": expiry,
+                "otp_attempts":   0,
+                "otp_sent_at":    now,
+            })
 
 def verify_otp_for_dashboard_user(email: str, otp: str):
     entered_hash = sha256(otp)

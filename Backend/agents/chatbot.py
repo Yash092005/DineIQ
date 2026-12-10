@@ -23,7 +23,7 @@ SPREADSHEET_ID = os.environ.get("SPREADSHEET_ID", "").strip()
 # ---------------------------------------------------------
 # Centralized Singletons
 # ---------------------------------------------------------
-from services.dependencies import sheets as sheets_client, groq_chatbot as groq_client
+from services.dependencies import sheets as sheets_client, groq_chatbot as groq_client, sqlite_db
 from services.security import assert_email_owner_or_staff, get_current_user, get_optional_user, STAFF_ROLES
 
 # ---------------------------------------------------------
@@ -500,25 +500,10 @@ async def llm_chat(
         return ChatResponse(response="Sorry, I'm having trouble connecting right now.")
 
 # ---------------------------------------------------------
-# Helper: Generate next Chat ID
+# Helper: Generate next Chat ID (SQLite-backed)
 # ---------------------------------------------------------
 def generate_next_chat_id():
-    try:
-        rows = sheets_client.read_sheet_rows(CHATS_SHEET)
-    except Exception:
-        rows = []
-
-    max_num = 0
-
-    for r in rows:
-        chat_id = r.get("Chat_ID", "")
-        match = re.search(r"Chat_(\d+)", chat_id)
-        if match:
-            num = int(match.group(1))
-            max_num = max(max_num, num)
-
-    next_num = max_num + 1
-    return f"Chat_{str(next_num).zfill(5)}"
+    return sqlite_db.next_sequential_id("chats", "chat_id", "Chat_", width=5)
 
 # ---------------------------------------------------------
 # SAVE CHAT SESSION ENDPOINT
@@ -558,28 +543,22 @@ async def save_chat(
 
         print(f"✅ Customer Identified: {customer_name} ({customer_id})")
 
-        # 2️⃣ Generate next Chat ID
-        chat_id = generate_next_chat_id()
-
-        # 3️⃣ Ensure timestamp
+        # 2️⃣ Ensure timestamp
         chat_datetime = session.date
         if not chat_datetime:
             from datetime import datetime
             chat_datetime = datetime.now().isoformat()
 
-        # 4️⃣ Prepare row
-        row = [
-            chat_id,
-            customer_id,
-            customer_name or "",
-            customer.get("Customer_Phone") or session.clientPhone or "",
-            customer.get("Customer_Email") or session.clientEmail or "",
-            chat_datetime,
-            session.transcriptText or "",
-        ]
-
-        # 5️⃣ Save
-        sheets_client.append_row(CHATS_SHEET, row)
+        # 3️⃣ Atomically allocate Chat ID & persist to SQLite chats table
+        # (sqlite_db.insert queues for Sheets sync when GOOGLE_SHEETS_SYNC is enabled)
+        with sqlite_db.transaction():
+            chat_id = generate_next_chat_id()
+            sqlite_db.insert("chats", {
+                "chat_id": chat_id,
+                "customer_id": customer_id,
+                "chat_datetime": chat_datetime,
+                "session_text": session.transcriptText or "",
+            })
 
         print(f"💾 Chat saved successfully: {chat_id}")
 

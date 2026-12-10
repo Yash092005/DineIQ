@@ -141,7 +141,42 @@ class SQLiteClient:
         cursor.execute("PRAGMA journal_mode=WAL;")
         cursor.execute("PRAGMA synchronous=NORMAL;")
         cursor.execute("PRAGMA foreign_keys=ON;")
+        cursor.execute("PRAGMA busy_timeout=5000;")
         cursor.close()
+
+    def next_sequential_id(
+        self,
+        table: str,
+        id_column: str,
+        prefix: str,
+        width: int = 4,
+    ) -> str:
+        """
+        Compute the next sequential prefixed ID (e.g. Cust_0001, Cust_10000)
+        using numeric ordering. Must be called inside an active transaction()
+        block when paired with an INSERT so allocation + insert are atomic.
+        """
+        safe_table = validate_sql_identifier(table)
+        safe_col = validate_sql_identifier(id_column)
+        prefix_len = len(prefix)
+        like_pattern = prefix.replace("_", "\\_") + "%"
+
+        with self.lock:
+            row = self.fetch_one(
+                f"SELECT MAX(CAST(SUBSTR({safe_col}, ?) AS INTEGER)) AS max_num "
+                f"FROM {safe_table} WHERE {safe_col} LIKE ? ESCAPE '\\'",
+                (prefix_len + 1, like_pattern),
+            )
+            next_num = int(row["max_num"]) + 1 if row and row["max_num"] is not None else 1
+            while True:
+                candidate = f"{prefix}{next_num:0{width}d}"
+                exists = self.fetch_one(
+                    f"SELECT 1 FROM {safe_table} WHERE {safe_col} = ?",
+                    (candidate,),
+                )
+                if not exists:
+                    return candidate
+                next_num += 1
 
     def fetch_all(self, query: str, params: tuple = ()) -> list[dict]:
         """Fetch all rows for a query and return as a list of dicts."""
