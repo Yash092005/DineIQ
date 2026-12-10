@@ -62,6 +62,8 @@ class SheetsClient:
     # -------------------------------------------------------------------
     # 🔐 Init
     # -------------------------------------------------------------------
+    SHEETS_HTTP_TIMEOUT_SECONDS: int = 15
+
     def init_service(self):
         from google.oauth2.service_account import Credentials
         credentials = Credentials.from_service_account_file(
@@ -69,24 +71,35 @@ class SheetsClient:
             scopes=self.SCOPES,
         )
         from googleapiclient.discovery import build
-        service = build("sheets", "v4", credentials=credentials)
+        try:
+            import httplib2
+            import google_auth_httplib2
+
+            authed_http = google_auth_httplib2.AuthorizedHttp(
+                credentials,
+                http=httplib2.Http(timeout=self.SHEETS_HTTP_TIMEOUT_SECONDS),
+            )
+            service = build("sheets", "v4", http=authed_http, cache_discovery=False)
+        except ImportError:
+            service = build("sheets", "v4", credentials=credentials, cache_discovery=False)
         return service.spreadsheets()
 
     # -------------------------------------------------------------------
     # Retry mechanism to handle SSL or temporary network errors
     # -------------------------------------------------------------------
-    def _execute_with_retry(self, request, retries=3, delay=1):
-        """Helper to retry API calls on SSL or temporary network errors"""
+    def _execute_with_retry(self, request, retries=2, delay=1):
+        """Helper to retry API calls on transient SSL/network/5xx/429 errors only."""
         for i in range(retries):
             try:
                 return request.execute()
             except Exception as e:
-                # Catching general Exception but specifically looking for SSL/Connection errors in logs
-                import time
+                status = getattr(getattr(e, "resp", None), "status", None)
+                if status is not None and int(status) in (400, 401, 403, 404):
+                    raise e
                 if i < retries - 1:
                     print(f"⚠️ Sheets API Error (Attempt {i+1}/{retries}): {e}. Retrying in {delay}s...")
                     time.sleep(delay)
-                    delay *= 2 # Exponential backoff
+                    delay *= 2
                 else:
                     print(f"❌ Sheets API Operation Failed after {retries} attempts: {e}")
                     raise e

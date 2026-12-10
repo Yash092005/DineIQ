@@ -1,9 +1,16 @@
 import asyncio
+import json
 import os
+import time
+import uuid
 import pandas as pd
 from services.dependencies import sqlite_db
 from services.sheets import SheetsClient
 from config import GOOGLE_SHEETS_SYNC
+
+LEASE_SECONDS = 120
+LEASE_RENEWAL_INTERVAL = 30
+DEFAULT_MAX_RETRIES = 5
 
 # ---------------------------------------------------------
 # Configuration & Constants
@@ -29,6 +36,32 @@ TABLE_TO_SHEET = {
     "reviews": "Customer_Reviews",
     "chats": "Chats",
     "campaigns": "Campaigns"
+}
+
+SHEET_TO_OWNER_TABLE = {
+    "Customer_Auth": "customers",
+    "Menu": "menu",
+    "Orders": "orders",
+    "Order_Items": "order_items",
+    "Customer_Preferences": "customer_preferences",
+    "Customer_Activities": "customer_activities",
+    "Customer_Insights": "customer_insights",
+    "Customer_Reviews": "reviews",
+    "Chats": "chats",
+    "Campaigns": "campaigns",
+}
+
+SHEET_PK_COLUMN = {
+    "Menu": "Item_ID",
+    "Customer_Auth": "Customer_ID",
+    "Customer_Preferences": "Customer_ID",
+    "Customer_Insights": "Customer_ID",
+    "Customer_Reviews": "Review_ID",
+    "Orders": "Order_ID",
+    "Order_Items": "Order_Item_ID",
+    "Chats": "Chat_ID",
+    "Campaigns": "Campaign_ID",
+    "Customer_Activities": "Activity_ID",
 }
 
 # Explicit mapping from Google Sheet Header (provided by USER) to SQLite columns
@@ -192,81 +225,394 @@ async def perform_full_sync():
         except Exception as e:
             print(f"❌ Failed full sync for {table}: {e}")
 
+async def _refresh_sheet_from_snapshot(sheet_name: str, owner_table: str, client) -> None:
+    """
+    Capture headers, read a consistent SQLite WAL snapshot (and release it
+    before network I/O), then overwrite the destination Google Sheet.
+    """
+    try:
+        df_existing = await asyncio.to_thread(client.read_sheet, sheet_name, True)
+        headers = df_existing.columns.tolist()
+    except Exception:
+        headers = list(SHEET_COLUMN_MAPPING.get(sheet_name, {}).keys())
+
+    if not headers:
+        raise ValueError(f"No headers resolved for sheet '{sheet_name}'")
+
+    with sqlite_db.read_snapshot():
+        raw_rows = sqlite_db.fetch_all(f"SELECT * FROM {owner_table}")
+        enriched_rows = [_get_enriched_data(owner_table, r) for r in raw_rows]
+
+    mapped_rows = [_map_to_sheet_row(sheet_name, r, headers) for r in enriched_rows]
+    df_new = pd.DataFrame(mapped_rows, columns=headers)
+    await asyncio.to_thread(client.update_sheet, sheet_name, df_new)
+    if hasattr(client, "invalidate_cache"):
+        client.invalidate_cache(sheet_name)
+
+
+def claim_outbox_batch(
+    worker_id: str,
+    limit: int = 50,
+    lease_seconds: int = LEASE_SECONDS,
+) -> list[dict]:
+    """
+    Atomically reclaim expired PROCESSING leases and claim due PENDING rows,
+    enforcing at most one active worker per sheet_name.
+    """
+    now = int(time.time())
+    lease_until = now + lease_seconds
+    with sqlite_db.transaction():
+        sqlite_db.execute(
+            """
+            UPDATE sync_outbox
+            SET status = 'PENDING', worker_id = '', lease_expires_at = 0, updated_at = ?
+            WHERE status = 'PROCESSING' AND lease_expires_at <= ?
+            """,
+            (now, now),
+        )
+
+        claimed = sqlite_db.fetch_all(
+            """
+            SELECT * FROM sync_outbox
+            WHERE status = 'PENDING'
+              AND next_retry_at <= ?
+              AND sheet_name NOT IN (
+                  SELECT DISTINCT sheet_name FROM sync_outbox
+                  WHERE status = 'PROCESSING' AND lease_expires_at > ?
+              )
+            ORDER BY outbox_id ASC
+            LIMIT ?
+            """,
+            (now, now, limit),
+        )
+        if not claimed:
+            return []
+
+        ids = [int(r["outbox_id"]) for r in claimed]
+        placeholders = ", ".join(["?"] * len(ids))
+        sqlite_db.execute(
+            f"""
+            UPDATE sync_outbox
+            SET status = 'PROCESSING', worker_id = ?, lease_expires_at = ?, updated_at = ?
+            WHERE outbox_id IN ({placeholders}) AND status = 'PENDING'
+            """,
+            (worker_id, lease_until, now, *ids),
+        )
+        for row in claimed:
+            row["status"] = "PROCESSING"
+            row["worker_id"] = worker_id
+            row["lease_expires_at"] = lease_until
+        return claimed
+
+
+def renew_outbox_lease(
+    outbox_ids: list[int],
+    worker_id: str,
+    lease_seconds: int = LEASE_SECONDS,
+) -> int:
+    if not outbox_ids:
+        return 0
+    now = int(time.time())
+    lease_until = now + lease_seconds
+    placeholders = ", ".join(["?"] * len(outbox_ids))
+    return sqlite_db.execute(
+        f"""
+        UPDATE sync_outbox
+        SET lease_expires_at = ?, updated_at = ?
+        WHERE outbox_id IN ({placeholders}) AND status = 'PROCESSING' AND worker_id = ?
+        """,
+        (lease_until, now, *outbox_ids, worker_id),
+    )
+
+
+def _release_worker_leases(outbox_ids: list[int], worker_id: str) -> None:
+    """Best-effort release of this worker's PROCESSING leases on graceful cancellation."""
+    if not outbox_ids:
+        return
+    try:
+        now = int(time.time())
+        placeholders = ", ".join(["?"] * len(outbox_ids))
+        sqlite_db.execute(
+            f"""
+            UPDATE sync_outbox
+            SET status = 'PENDING', worker_id = '', lease_expires_at = 0, updated_at = ?
+            WHERE outbox_id IN ({placeholders}) AND status = 'PROCESSING' AND worker_id = ?
+            """,
+            (now, *outbox_ids, worker_id),
+        )
+    except Exception:
+        pass
+
+
+async def _run_with_lease_heartbeat(
+    op_coro,
+    outbox_ids: list[int],
+    worker_id: str,
+    lease_seconds: int = LEASE_SECONDS,
+    renewal_interval: float = LEASE_RENEWAL_INTERVAL,
+):
+    stop_event = asyncio.Event()
+
+    async def _heartbeat():
+        while not stop_event.is_set():
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=renewal_interval)
+                break
+            except asyncio.TimeoutError:
+                try:
+                    renew_outbox_lease(outbox_ids, worker_id, lease_seconds=lease_seconds)
+                except Exception:
+                    pass
+            except asyncio.CancelledError:
+                break
+
+    hb_task = asyncio.create_task(_heartbeat())
+    try:
+        return await op_coro
+    except asyncio.CancelledError:
+        _release_worker_leases(outbox_ids, worker_id)
+        raise
+    finally:
+        stop_event.set()
+        if not hb_task.done():
+            try:
+                await hb_task
+            except asyncio.CancelledError:
+                hb_task.cancel()
+                try:
+                    await hb_task
+                except asyncio.CancelledError:
+                    pass
+
+
+def _mark_outbox_done(outbox_ids: list[int], worker_id: str) -> None:
+    if not outbox_ids:
+        return
+    now = int(time.time())
+    placeholders = ", ".join(["?"] * len(outbox_ids))
+    sqlite_db.execute(
+        f"""
+        UPDATE sync_outbox
+        SET status = 'DONE', worker_id = '', lease_expires_at = 0, last_error = '', updated_at = ?
+        WHERE outbox_id IN ({placeholders}) AND worker_id = ?
+        """,
+        (now, *outbox_ids, worker_id),
+    )
+
+
+def _mark_outbox_retry_or_failed(
+    outbox_ids: list[int],
+    worker_id: str,
+    error_msg: str,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    ambiguous: bool = False,
+) -> None:
+    if not outbox_ids:
+        return
+    now = int(time.time())
+    err_clean = str(error_msg)[:1000]
+    with sqlite_db.transaction():
+        placeholders = ", ".join(["?"] * len(outbox_ids))
+        rows = sqlite_db.fetch_all(
+            f"SELECT outbox_id, attempts, ambiguous_outcome FROM sync_outbox "
+            f"WHERE outbox_id IN ({placeholders}) AND status = 'PROCESSING' AND worker_id = ?",
+            (*outbox_ids, worker_id),
+        )
+        for row in rows:
+            oid = int(row["outbox_id"])
+            new_attempts = int(row.get("attempts") or 0) + 1
+            new_ambiguous = 1 if (ambiguous or int(row.get("ambiguous_outcome") or 0)) else 0
+            if new_attempts >= max_retries:
+                sqlite_db.execute(
+                    """
+                    UPDATE sync_outbox
+                    SET status = 'FAILED', attempts = ?, worker_id = '', lease_expires_at = 0,
+                        ambiguous_outcome = ?, last_error = ?, updated_at = ?
+                    WHERE outbox_id = ? AND status = 'PROCESSING' AND worker_id = ?
+                    """,
+                    (new_attempts, new_ambiguous, err_clean, now, oid, worker_id),
+                )
+            else:
+                backoff = min(300, 15 * (2 ** (new_attempts - 1)))
+                sqlite_db.execute(
+                    """
+                    UPDATE sync_outbox
+                    SET status = 'PENDING', attempts = ?, next_retry_at = ?, worker_id = '',
+                        lease_expires_at = 0, ambiguous_outcome = ?, last_error = ?, updated_at = ?
+                    WHERE outbox_id = ? AND status = 'PROCESSING' AND worker_id = ?
+                    """,
+                    (new_attempts, now + backoff, new_ambiguous, err_clean, now, oid, worker_id),
+                )
+
+
+def requeue_failed_outbox(
+    outbox_ids: list[int] | None = None,
+    table_name: str | None = None,
+) -> int:
+    """Explicitly re-queue FAILED dead-letter outbox rows back to PENDING."""
+    now = int(time.time())
+    with sqlite_db.transaction():
+        if outbox_ids:
+            placeholders = ", ".join(["?"] * len(outbox_ids))
+            return sqlite_db.execute(
+                f"""
+                UPDATE sync_outbox
+                SET status = 'PENDING', attempts = 0, next_retry_at = 0,
+                    worker_id = '', lease_expires_at = 0, last_error = '', updated_at = ?
+                WHERE status = 'FAILED' AND outbox_id IN ({placeholders})
+                """,
+                (now, *outbox_ids),
+            )
+        if table_name:
+            return sqlite_db.execute(
+                """
+                UPDATE sync_outbox
+                SET status = 'PENDING', attempts = 0, next_retry_at = 0,
+                    worker_id = '', lease_expires_at = 0, last_error = '', updated_at = ?
+                WHERE status = 'FAILED' AND table_name = ?
+                """,
+                (now, table_name),
+            )
+        return sqlite_db.execute(
+            """
+            UPDATE sync_outbox
+            SET status = 'PENDING', attempts = 0, next_retry_at = 0,
+                worker_id = '', lease_expires_at = 0, last_error = '', updated_at = ?
+            WHERE status = 'FAILED'
+            """,
+            (now,),
+        )
+
+
+async def sync_outbox_cycle(
+    worker_id: str | None = None,
+    client=None,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    lease_seconds: int = LEASE_SECONDS,
+    renewal_interval: float = LEASE_RENEWAL_INTERVAL,
+) -> dict:
+    """Claim and process one batch of outbox events."""
+    active_worker = worker_id or f"worker-{uuid.uuid4().hex[:8]}"
+    sheets_cli = client or get_sheets_client()
+    claimed = claim_outbox_batch(active_worker, lease_seconds=lease_seconds)
+    if not claimed:
+        return {"claimed": 0, "done": 0, "failed": 0}
+
+    grouped: dict[str, list[dict]] = {}
+    for task in claimed:
+        grouped.setdefault(task["sheet_name"], []).append(task)
+
+    done_count = 0
+    failed_count = 0
+
+    for sheet_name, tasks in grouped.items():
+        ids = [int(t["outbox_id"]) for t in tasks]
+        owner_table = SHEET_TO_OWNER_TABLE.get(sheet_name, tasks[0]["table_name"])
+        has_refresh_action = any(t["action"] in ("UPDATE", "DELETE") for t in tasks)
+
+        if has_refresh_action:
+            try:
+                await _run_with_lease_heartbeat(
+                    _refresh_sheet_from_snapshot(sheet_name, owner_table, sheets_cli),
+                    ids,
+                    active_worker,
+                    lease_seconds=lease_seconds,
+                    renewal_interval=renewal_interval,
+                )
+                _mark_outbox_done(ids, active_worker)
+                done_count += len(ids)
+            except Exception as e:
+                print(f"⚠️ Outbox refresh failed for {sheet_name}: {e}")
+                _mark_outbox_retry_or_failed(ids, active_worker, str(e), max_retries=max_retries)
+                failed_count += len(ids)
+            continue
+
+        # Pure INSERT batch for this sheet: process in outbox_id ASC order with idempotency
+        for task in tasks:
+            oid = int(task["outbox_id"])
+            record_id = str(task.get("record_id") or "")
+            attempts = int(task.get("attempts") or 0)
+            is_ambiguous = bool(int(task.get("ambiguous_outcome") or 0))
+            payload = json.loads(task["payload_json"])
+            data = payload.get("data") or {}
+
+            try:
+                df_existing = await asyncio.to_thread(sheets_cli.read_sheet, sheet_name, True)
+                headers = df_existing.columns.tolist() if not df_existing.empty or len(df_existing.columns) > 0 else list(
+                    SHEET_COLUMN_MAPPING.get(sheet_name, {}).keys()
+                )
+                pk_col = SHEET_PK_COLUMN.get(sheet_name)
+
+                # Unkeyed legacy Customer_Activities retry/ambiguous -> snapshot refresh
+                if sheet_name == "Customer_Activities" and (not pk_col or pk_col not in headers) and (attempts > 0 or is_ambiguous):
+                    await _run_with_lease_heartbeat(
+                        _refresh_sheet_from_snapshot(sheet_name, owner_table, sheets_cli),
+                        [oid],
+                        active_worker,
+                        lease_seconds=lease_seconds,
+                        renewal_interval=renewal_interval,
+                    )
+                    _mark_outbox_done([oid], active_worker)
+                    done_count += 1
+                    continue
+
+                # PK reconciliation: if record_id already exists in sheet, do not duplicate-append
+                if pk_col and pk_col in headers and record_id and not df_existing.empty:
+                    existing_ids = {str(v).strip() for v in df_existing[pk_col].tolist()}
+                    if record_id in existing_ids:
+                        _mark_outbox_done([oid], active_worker)
+                        done_count += 1
+                        continue
+
+                enriched = _get_enriched_data(owner_table, data)
+                row = _map_to_sheet_row(sheet_name, enriched, headers)
+                await _run_with_lease_heartbeat(
+                    asyncio.to_thread(sheets_cli.append_row, sheet_name, row),
+                    [oid],
+                    active_worker,
+                    lease_seconds=lease_seconds,
+                    renewal_interval=renewal_interval,
+                )
+                if hasattr(sheets_cli, "invalidate_cache"):
+                    sheets_cli.invalidate_cache(sheet_name)
+                _mark_outbox_done([oid], active_worker)
+                done_count += 1
+            except Exception as e:
+                print(f"⚠️ Outbox INSERT failed for {sheet_name} (id={oid}): {e}")
+                _mark_outbox_retry_or_failed(
+                    [oid],
+                    active_worker,
+                    str(e),
+                    max_retries=max_retries,
+                    ambiguous=True,
+                )
+                failed_count += 1
+
+    return {"claimed": len(claimed), "done": done_count, "failed": failed_count}
+
+
 async def start_progressive_sync(interval_seconds: int = 15):
     """
-    Background worker that runs indefinitely, popping update events 
-    from sqlite_db.sync_queue and applying them to Google Sheets.
+    Background worker that drains persistent sync_outbox rows to Google Sheets.
     """
+    sqlite_db.ensure_sync_outbox()
+
     if not GOOGLE_SHEETS_SYNC:
         print("🚫 Google Sheets Sync is DISABLED in config.py.")
         sqlite_db.sync_queue.clear()
         return
 
-    # Trigger a Full Sync on startup to ensure Sheet integrity
     client = get_sheets_client()
+    worker_id = f"worker-{uuid.uuid4().hex[:8]}"
     print("🔄 Performing Initial Full Sync to ensure Google Sheets are up to date...")
     await perform_full_sync()
 
-    print("✅ Progressive Sync Worker Started.")
-    
+    print(f"✅ Progressive Sync Worker Started ({worker_id}).")
+
     while True:
         try:
-            # Pop all items currently in the queue safely under lock
-            items_to_sync = []
-            with sqlite_db.lock:
-                if sqlite_db.sync_queue:
-                    items_to_sync, sqlite_db.sync_queue = sqlite_db.sync_queue[:], []
-            
-            if items_to_sync:
-                print(f"🔄 Syncing {len(items_to_sync)} changes to Google Sheets...")
-                
-                processed_sheets = set()
-                failed_tasks = []
-                max_retries = 3
-                
-                for task in items_to_sync:
-                    table = task.get("table")
-                    action = task.get("action")
-                    data = task.get("data")
-                    sheet_name = TABLE_TO_SHEET.get(table, table)
-                    
-                    if action == "INSERT":
-                        try:
-                            enriched = _get_enriched_data(table, data)
-                            df_existing = await asyncio.to_thread(client.read_sheet, sheet_name)
-                            headers = df_existing.columns.tolist()
-                            row = _map_to_sheet_row(sheet_name, enriched, headers)
-                            await asyncio.to_thread(client.append_row, sheet_name, row)
-                        except Exception as e:
-                            print(f"⚠️ Failed progressive sync (INSERT) for {table}: {e}")
-                            retries = task.get("_retries", 0) + 1
-                            if retries <= max_retries:
-                                task["_retries"] = retries
-                                failed_tasks.append(task)
-                    
-                    elif action == "UPDATE":
-                        if sheet_name not in processed_sheets:
-                            try:
-                                raw_rows = sqlite_db.fetch_all(f"SELECT * FROM {table}")
-                                enriched_rows = [_get_enriched_data(table, r) for r in raw_rows]
-                                df_existing = await asyncio.to_thread(client.read_sheet, sheet_name)
-                                headers = df_existing.columns.tolist()
-                                mapped_rows = [_map_to_sheet_row(sheet_name, r, headers) for r in enriched_rows]
-                                df_new = pd.DataFrame(mapped_rows, columns=headers)
-                                await asyncio.to_thread(client.update_sheet, sheet_name, df_new)
-                                processed_sheets.add(sheet_name)
-                            except Exception as e:
-                                print(f"⚠️ Failed progressive sync (UPDATE) for {table}: {e}")
-                                retries = task.get("_retries", 0) + 1
-                                if retries <= max_retries:
-                                    task["_retries"] = retries
-                                    failed_tasks.append(task)
-
-                if failed_tasks:
-                    with sqlite_db.lock:
-                        sqlite_db.sync_queue = failed_tasks + sqlite_db.sync_queue
-        
+            await sync_outbox_cycle(worker_id=worker_id, client=client)
         except Exception as e:
             print(f"❌ Error in progressive sync worker: {e}")
-            
+
         await asyncio.sleep(interval_seconds)

@@ -325,7 +325,7 @@ async def delete_menu_item(
         if not existing:
             raise HTTPException(status_code=404, detail="Item not found")
 
-        sqlite_db.execute("DELETE FROM menu WHERE item_id = ?", (item_id,))
+        sqlite_db.delete("menu", {"item_id": item_id})
         return {"message": "Menu item deleted successfully", "item_id": item_id}
     except HTTPException:
         raise

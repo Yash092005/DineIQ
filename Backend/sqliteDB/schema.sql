@@ -273,3 +273,30 @@ CREATE TABLE IF NOT EXISTS menu_tickets (
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
     actioned_at TEXT
 );
+
+-- ======================
+-- PERSISTENT GOOGLE SHEETS SYNC OUTBOX
+-- ======================
+CREATE TABLE IF NOT EXISTS sync_outbox (
+    outbox_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    table_name TEXT NOT NULL,
+    sheet_name TEXT NOT NULL,
+    action TEXT NOT NULL,
+    record_id TEXT DEFAULT '',
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_retry_at INTEGER NOT NULL DEFAULT 0,
+    worker_id TEXT DEFAULT '',
+    lease_expires_at INTEGER NOT NULL DEFAULT 0,
+    ambiguous_outcome INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sync_outbox_claim
+    ON sync_outbox(status, next_retry_at, sheet_name, outbox_id);
+
+CREATE INDEX IF NOT EXISTS idx_sync_outbox_lease
+    ON sync_outbox(status, lease_expires_at);

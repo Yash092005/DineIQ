@@ -1,8 +1,10 @@
 from contextlib import contextmanager
+import json
 import sqlite3
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from config import GOOGLE_SHEETS_SYNC
 
@@ -10,6 +12,34 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BACKEND_DIR / "sqliteDB" / "DineIQ_Database.db"
 DEFAULT_SCHEMA_PATH = BACKEND_DIR / "sqliteDB" / "schema.sql"
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+OUTBOX_TABLE_TO_SHEET = {
+    "customers": "Customer_Auth",
+    "customer_auth": "Customer_Auth",
+    "menu": "Menu",
+    "orders": "Orders",
+    "order_items": "Order_Items",
+    "customer_preferences": "Customer_Preferences",
+    "customer_activities": "Customer_Activities",
+    "customer_insights": "Customer_Insights",
+    "reviews": "Customer_Reviews",
+    "chats": "Chats",
+    "campaigns": "Campaigns",
+}
+
+OUTBOX_TABLE_PK = {
+    "customers": "customer_id",
+    "customer_auth": "customer_id",
+    "menu": "item_id",
+    "orders": "order_id",
+    "order_items": "order_item_id",
+    "customer_preferences": "customer_id",
+    "customer_activities": "id",
+    "customer_insights": "customer_id",
+    "reviews": "review_id",
+    "chats": "chat_id",
+    "campaigns": "campaign_id",
+}
 
 
 def validate_sql_identifier(identifier: str) -> str:
@@ -136,6 +166,64 @@ class SQLiteClient:
             self._setup_pragmas()
             return True
 
+    def ensure_sync_outbox(self) -> None:
+        """Idempotently create the sync_outbox table and indexes on existing DBs."""
+        with self.lock:
+            cursor = self.conn.cursor()
+            cursor.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sync_outbox (
+                    outbox_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    table_name TEXT NOT NULL,
+                    sheet_name TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    record_id TEXT DEFAULT '',
+                    payload_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'PENDING',
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    next_retry_at INTEGER NOT NULL DEFAULT 0,
+                    worker_id TEXT DEFAULT '',
+                    lease_expires_at INTEGER NOT NULL DEFAULT 0,
+                    ambiguous_outcome INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT DEFAULT '',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+                """
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_sync_outbox_claim "
+                "ON sync_outbox(status, next_retry_at, sheet_name, outbox_id)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_sync_outbox_lease "
+                "ON sync_outbox(status, lease_expires_at)"
+            )
+            cursor.close()
+
+    @contextmanager
+    def read_snapshot(self):
+        """
+        Open an explicit SQLite WAL read transaction to capture a consistent
+        cross-process snapshot, then release it before external network I/O.
+        """
+        with self.lock:
+            started_read_tx = False
+            if self._tx_depth == 0:
+                self.conn.execute("BEGIN")
+                started_read_tx = True
+            try:
+                yield self
+            finally:
+                if started_read_tx:
+                    try:
+                        self.conn.execute("COMMIT")
+                    except sqlite3.Error:
+                        try:
+                            self.conn.execute("ROLLBACK")
+                        except sqlite3.Error:
+                            pass
+
     def _setup_pragmas(self):
         cursor = self.conn.cursor()
         cursor.execute("PRAGMA journal_mode=WAL;")
@@ -205,6 +293,63 @@ class SQLiteClient:
             cursor.close()
             return rowcount
 
+    def _normalize_outbox_event(
+        self,
+        table: str,
+        action: str,
+        data: dict | None = None,
+        condition: dict | None = None,
+        lastrowid: int | None = None,
+    ) -> dict:
+        sheet_name = OUTBOX_TABLE_TO_SHEET[table]
+        pk_col = OUTBOX_TABLE_PK.get(table, "")
+        source = data or condition or {}
+        record_id = ""
+        if pk_col and pk_col in source and source[pk_col] is not None:
+            record_id = str(source[pk_col])
+        elif pk_col == "id" and lastrowid:
+            record_id = str(lastrowid)
+        elif condition:
+            record_id = str(next(iter(condition.values()), ""))
+
+        # customers owns Customer_Auth row creation; customer_auth writes normalize to UPDATE
+        norm_table = "customers" if table == "customer_auth" else table
+        norm_action = "UPDATE" if table == "customer_auth" and action == "INSERT" else action
+
+        payload = {"data": data or {}, "condition": condition or {}}
+        return {
+            "table_name": norm_table,
+            "sheet_name": sheet_name,
+            "action": norm_action,
+            "record_id": record_id,
+            "payload_json": json.dumps(payload, default=str),
+        }
+
+    def _enqueue_outbox_unlocked(self, event: dict) -> None:
+        now = int(time.time())
+        cursor = self.conn.cursor()
+        try:
+            cursor.execute(
+                """
+                INSERT INTO sync_outbox (
+                    table_name, sheet_name, action, record_id, payload_json,
+                    status, attempts, next_retry_at, worker_id, lease_expires_at,
+                    ambiguous_outcome, last_error, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'PENDING', 0, 0, '', 0, 0, '', ?, ?)
+                """,
+                (
+                    event["table_name"],
+                    event["sheet_name"],
+                    event["action"],
+                    event["record_id"],
+                    event["payload_json"],
+                    now,
+                    now,
+                ),
+            )
+        finally:
+            cursor.close()
+
     def insert(self, table: str, data: dict, queue_for_sync: bool = True) -> int:
         """
         Helper to insert a single dict into a table.
@@ -215,26 +360,35 @@ class SQLiteClient:
         placeholders = ", ".join(["?"] * len(data))
         query = f"INSERT INTO {safe_table} ({columns}) VALUES ({placeholders})"
         values = tuple(data.values())
-        
-        with self.lock:
+        should_sync = bool(GOOGLE_SHEETS_SYNC and queue_for_sync and safe_table in OUTBOX_TABLE_TO_SHEET)
+
+        def _do_insert() -> int:
             cursor = self.conn.cursor()
             cursor.execute(query, values)
             rowcount = cursor.rowcount
+            lastrowid = cursor.lastrowid
             cursor.close()
-            
-        if GOOGLE_SHEETS_SYNC and queue_for_sync and rowcount > 0:
-            event = {
-                "table": safe_table,
-                "action": "INSERT",
-                "data": data
-            }
-            with self.lock:
+            if should_sync and rowcount > 0:
+                outbox_event = self._normalize_outbox_event(
+                    safe_table, "INSERT", data=data, lastrowid=lastrowid
+                )
+                self._enqueue_outbox_unlocked(outbox_event)
+                mem_event = {
+                    "table": safe_table,
+                    "action": "INSERT",
+                    "data": data,
+                }
                 if self._tx_depth > 0:
-                    self._tx_sync_buffer.append(event)
+                    self._tx_sync_buffer.append(mem_event)
                 else:
-                    self.sync_queue.append(event)
-            
-        return rowcount
+                    self.sync_queue.append(mem_event)
+            return rowcount
+
+        if should_sync and self._tx_depth == 0:
+            with self.transaction():
+                return _do_insert()
+        with self.lock:
+            return _do_insert()
 
     def update(self, table: str, data: dict, condition: dict, queue_for_sync: bool = True) -> int:
         """
@@ -248,27 +402,76 @@ class SQLiteClient:
         where_clause = " AND ".join([f"{k} = ?" for k in safe_cond_cols])
         query = f"UPDATE {safe_table} SET {set_clause} WHERE {where_clause}"
         values = tuple(data.values()) + tuple(condition.values())
-        
-        with self.lock:
+        should_sync = bool(GOOGLE_SHEETS_SYNC and queue_for_sync and safe_table in OUTBOX_TABLE_TO_SHEET)
+
+        def _do_update() -> int:
             cursor = self.conn.cursor()
             cursor.execute(query, values)
             rowcount = cursor.rowcount
             cursor.close()
-            
-        if GOOGLE_SHEETS_SYNC and queue_for_sync and rowcount > 0:
-            event = {
-                "table": safe_table,
-                "action": "UPDATE",
-                "data": data,
-                "condition": condition
-            }
-            with self.lock:
+            if should_sync and rowcount > 0:
+                outbox_event = self._normalize_outbox_event(
+                    safe_table, "UPDATE", data=data, condition=condition
+                )
+                self._enqueue_outbox_unlocked(outbox_event)
+                mem_event = {
+                    "table": safe_table,
+                    "action": "UPDATE",
+                    "data": data,
+                    "condition": condition,
+                }
                 if self._tx_depth > 0:
-                    self._tx_sync_buffer.append(event)
+                    self._tx_sync_buffer.append(mem_event)
                 else:
-                    self.sync_queue.append(event)
-            
-        return rowcount
+                    self.sync_queue.append(mem_event)
+            return rowcount
+
+        if should_sync and self._tx_depth == 0:
+            with self.transaction():
+                return _do_update()
+        with self.lock:
+            return _do_update()
+
+    def delete(self, table: str, condition: dict, queue_for_sync: bool = True) -> int:
+        """
+        Helper to delete rows in a table matching condition (ANDed).
+        Atomically enqueues a DELETE outbox event when Google Sheets sync is enabled.
+        """
+        if not condition:
+            raise ValueError("delete() requires a non-empty condition dict")
+        safe_table = validate_sql_identifier(table)
+        safe_cond_cols = [validate_sql_identifier(k) for k in condition.keys()]
+        where_clause = " AND ".join([f"{k} = ?" for k in safe_cond_cols])
+        query = f"DELETE FROM {safe_table} WHERE {where_clause}"
+        values = tuple(condition.values())
+        should_sync = bool(GOOGLE_SHEETS_SYNC and queue_for_sync and safe_table in OUTBOX_TABLE_TO_SHEET)
+
+        def _do_delete() -> int:
+            cursor = self.conn.cursor()
+            cursor.execute(query, values)
+            rowcount = cursor.rowcount
+            cursor.close()
+            if should_sync and rowcount > 0:
+                outbox_event = self._normalize_outbox_event(
+                    safe_table, "DELETE", condition=condition
+                )
+                self._enqueue_outbox_unlocked(outbox_event)
+                mem_event = {
+                    "table": safe_table,
+                    "action": "DELETE",
+                    "condition": condition,
+                }
+                if self._tx_depth > 0:
+                    self._tx_sync_buffer.append(mem_event)
+                else:
+                    self.sync_queue.append(mem_event)
+            return rowcount
+
+        if should_sync and self._tx_depth == 0:
+            with self.transaction():
+                return _do_delete()
+        with self.lock:
+            return _do_delete()
 
     def close(self):
         """Close the database connection."""

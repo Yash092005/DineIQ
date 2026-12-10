@@ -259,7 +259,7 @@ async def acknowledge_ticket(
                 sqlite_db.update("menu", proposed_data, {"item_id": item_id})
 
             elif ticket_type == "DELETE":
-                sqlite_db.execute("DELETE FROM menu WHERE item_id = ?", (item_id,))
+                sqlite_db.delete("menu", {"item_id": item_id})
 
         # Update ticket as CLOSED
         sqlite_db.update("menu_tickets", {

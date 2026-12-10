@@ -38,10 +38,11 @@ async def lifespan(app: FastAPI):
     # 1. Initialize schema safely on brand-new DBs only (never mutates existing DBs)
     sqlite_db.ensure_schema()
 
-    # 2. Ensure kitchen, order, and auth columns on existing/new DBs after schema setup
+    # 2. Ensure kitchen, order, auth columns, and sync_outbox on existing/new DBs
     _ensure_kitchen_columns()
     _ensure_order_columns()
     _ensure_auth_columns()
+    sqlite_db.ensure_sync_outbox()
 
     # 3. Start progressive Google Sheets sync only when enabled
     sync_task = None
