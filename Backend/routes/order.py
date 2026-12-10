@@ -21,21 +21,23 @@ def _ensure_order_columns():
     Idempotently adds Phase 4 order columns and idempotency index if missing.
     Safe to call on startup after schema initialization.
     """
+    from services.dependencies import sqlite_db as current_db
+
     tables = {
         row["name"]
-        for row in sqlite_db.fetch_all("SELECT name FROM sqlite_master WHERE type='table'")
+        for row in current_db.fetch_all("SELECT name FROM sqlite_master WHERE type='table'")
     }
     if "orders" not in tables:
         return
 
     existing_cols = {
-        row["name"] for row in sqlite_db.fetch_all("PRAGMA table_info(orders)")
+        row["name"] for row in current_db.fetch_all("PRAGMA table_info(orders)")
     }
     if "payment_method" not in existing_cols:
-        sqlite_db.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT 'CASH'")
+        current_db.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT 'CASH'")
     if "idempotency_key" not in existing_cols:
-        sqlite_db.execute("ALTER TABLE orders ADD COLUMN idempotency_key TEXT")
-    sqlite_db.execute(
+        current_db.execute("ALTER TABLE orders ADD COLUMN idempotency_key TEXT")
+    current_db.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency ON orders(idempotency_key)"
     )
 

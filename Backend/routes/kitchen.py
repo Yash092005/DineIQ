@@ -19,30 +19,32 @@ def _ensure_kitchen_columns():
     Idempotently adds Kitchen-specific columns to orders and order_items.
     Safe to call on startup after schema initialization.
     """
+    from services.dependencies import sqlite_db as current_db
+
     tables = {
         row["name"]
-        for row in sqlite_db.fetch_all("SELECT name FROM sqlite_master WHERE type='table'")
+        for row in current_db.fetch_all("SELECT name FROM sqlite_master WHERE type='table'")
     }
     if "orders" not in tables or "order_items" not in tables:
         return
 
     existing_order_cols = [
-        row["name"] for row in sqlite_db.fetch_all("PRAGMA table_info(orders)")
+        row["name"] for row in current_db.fetch_all("PRAGMA table_info(orders)")
     ]
     existing_item_cols = [
-        row["name"] for row in sqlite_db.fetch_all("PRAGMA table_info(order_items)")
+        row["name"] for row in current_db.fetch_all("PRAGMA table_info(order_items)")
     ]
 
     if "instructions" not in existing_order_cols:
-        sqlite_db.execute(
+        current_db.execute(
             "ALTER TABLE orders ADD COLUMN instructions TEXT DEFAULT ''"
         )
     if "status" not in existing_item_cols:
-        sqlite_db.execute(
+        current_db.execute(
             "ALTER TABLE order_items ADD COLUMN status TEXT DEFAULT 'PENDING'"
         )
     if "special_instructions" not in existing_item_cols:
-        sqlite_db.execute(
+        current_db.execute(
             "ALTER TABLE order_items ADD COLUMN special_instructions TEXT DEFAULT ''"
         )
 

@@ -34,7 +34,7 @@ class TestStartupPhase2(unittest.TestCase):
 
                 # Freshly import dependencies & main with clean env
                 for mod in list(sys.modules):
-                    if mod in ("main", "services.dependencies", "services.DineIQ_Database_Sync", "routes.kitchen", "agents.menu", "agents.recommendation"):
+                    if mod == "main" or mod.startswith(("routes.", "agents.", "services.")):
                         sys.modules.pop(mod, None)
 
                 import main as app_main
@@ -89,6 +89,44 @@ class TestStartupPhase2(unittest.TestCase):
                         os.environ.pop(k, None)
                     else:
                         os.environ[k] = v
+
+    def test_startup_migrations_use_active_sqlite_db_after_dependency_reload(self):
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            saved_db_path = os.environ.get("DB_PATH")
+            try:
+                # 1. Boot app against first temp DB and close it
+                os.environ["DB_PATH"] = os.path.join(tmp1, "db1.db")
+                for mod in list(sys.modules):
+                    if mod == "main" or mod.startswith(("routes.", "agents.", "services.")):
+                        sys.modules.pop(mod, None)
+
+                import main as app_main_1
+                from services.dependencies import sqlite_db as db1
+                with TestClient(app_main_1.app) as c1:
+                    self.assertEqual(c1.get("/health").status_code, 200)
+                db1.close()
+
+                # 2. Reload ONLY services.dependencies and main against second temp DB
+                # (leaving routes.order, routes.kitchen, routes.auth cached in sys.modules)
+                os.environ["DB_PATH"] = os.path.join(tmp2, "db2.db")
+                sys.modules.pop("services.dependencies", None)
+                sys.modules.pop("main", None)
+
+                import main as app_main_2
+                from services.dependencies import sqlite_db as db2
+                try:
+                    with TestClient(app_main_2.app) as c2:
+                        self.assertEqual(c2.get("/health").status_code, 200)
+                    # Repeated startup/shutdown on active db2 also succeeds
+                    with TestClient(app_main_2.app) as c3:
+                        self.assertEqual(c3.get("/health").status_code, 200)
+                finally:
+                    db2.close()
+            finally:
+                if saved_db_path is None:
+                    os.environ.pop("DB_PATH", None)
+                else:
+                    os.environ["DB_PATH"] = saved_db_path
 
 
 if __name__ == "__main__":
