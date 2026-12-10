@@ -833,19 +833,17 @@ function main_campaign_runner() {
 ============================================================ */
 
 /**
- * Web App entry point for GET requests.
- * This executes the campaign check logic and returns a simple confirmation page.
+ * Web App entry point for GET requests (strictly read-only).
+ * SECURITY / SAFETY: doGet() must NEVER trigger campaign execution or call
+ * main_campaign_runner(). Campaigns must only run via an explicitly configured
+ * Google Apps Script time-driven trigger.
  *
  * @param {GoogleAppsScript.Events.DoGet} e Event object from the Web App request.
- * @returns {GoogleAppsScript.Content.HtmlOutput} Simple HTML confirmation page.
+ * @returns {GoogleAppsScript.Content.HtmlOutput} Read-only HTML status page.
  */
 function doGet(e) {
-    Logger.log('Web App accessed. Starting campaign runner...');
+    Logger.log('Web App GET accessed (read-only status check; no campaign executed).');
 
-    // Execute the core logic
-    const statusMessage = main_campaign_runner();
-
-    // Create and return the HTML response
     const html = HtmlService.createHtmlOutput(
         '<!DOCTYPE html><html><head>' +
         '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
@@ -856,10 +854,10 @@ function doGet(e) {
         'a { color: #10B981; text-decoration: none; font-weight: 600; }' +
         '</style>' +
         '</head><body>' +
-        '<h1>Campaign Scheduler Status</h1>' +
-        `<p style="font-weight: bold; padding: 10px; background-color: #E6F8F2; border-radius: 8px;">${statusMessage}</p>` +
-        '<p>The campaign scheduling check has been performed for the current time.</p>' +
-        '<p>For detailed execution results and logging, please check the ' +
+        '<h1>DineIQ Campaign Web App (Read-Only)</h1>' +
+        '<p style="font-weight: bold; padding: 10px; background-color: #E6F8F2; border-radius: 8px;">Status: Read-only endpoint. No campaign was triggered.</p>' +
+        '<p>Campaign execution is restricted to an explicitly configured Google Apps Script time-driven trigger calling <code>main_campaign_runner()</code>.</p>' +
+        '<p>For execution logs, check ' +
         '<a href="https://script.google.com/home/projects" target="_blank">Google Apps Script Logs</a>.</p>' +
         '</body></html>'
     ).setSandboxMode(HtmlService.SandboxMode.IFRAME);
