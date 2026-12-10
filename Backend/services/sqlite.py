@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import sqlite3
 import os
 import re
@@ -44,12 +45,45 @@ class SQLiteClient:
         self.conn.row_factory = sqlite3.Row
         self._setup_pragmas()
         
-        # Thread lock for thread-safe operations
-        self.lock = threading.Lock()
+        # Re-entrant thread lock for thread-safe operations & nested transaction calls
+        self.lock = threading.RLock()
         
         # In-memory queue for progressive sync
         # Items are dicts: {"table": str, "action": "INSERT"|"UPDATE"|"DELETE", "data": dict, "condition": dict}
         self.sync_queue = []
+        self._tx_depth = 0
+        self._tx_sync_buffer = []
+
+    @contextmanager
+    def transaction(self):
+        """
+        Execute multiple SQLite operations atomically under BEGIN IMMEDIATE.
+        Commits on clean exit and rolls back on any exception.
+        Sync events queued inside the transaction are only flushed on commit.
+        """
+        with self.lock:
+            is_outer = self._tx_depth == 0
+            self._tx_depth += 1
+            if is_outer:
+                self._tx_sync_buffer = []
+                self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self
+                if is_outer:
+                    self.conn.execute("COMMIT")
+                    if self._tx_sync_buffer:
+                        self.sync_queue.extend(self._tx_sync_buffer)
+                        self._tx_sync_buffer = []
+            except Exception:
+                if is_outer:
+                    self._tx_sync_buffer = []
+                    try:
+                        self.conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                raise
+            finally:
+                self._tx_depth -= 1
 
     def ensure_schema(self, schema_path: str | None = None) -> bool:
         """
@@ -154,11 +188,16 @@ class SQLiteClient:
             cursor.close()
             
         if GOOGLE_SHEETS_SYNC and queue_for_sync and rowcount > 0:
-            self.sync_queue.append({
-                "table": table,
+            event = {
+                "table": safe_table,
                 "action": "INSERT",
                 "data": data
-            })
+            }
+            with self.lock:
+                if self._tx_depth > 0:
+                    self._tx_sync_buffer.append(event)
+                else:
+                    self.sync_queue.append(event)
             
         return rowcount
 
@@ -182,12 +221,17 @@ class SQLiteClient:
             cursor.close()
             
         if GOOGLE_SHEETS_SYNC and queue_for_sync and rowcount > 0:
-            self.sync_queue.append({
-                "table": table,
+            event = {
+                "table": safe_table,
                 "action": "UPDATE",
                 "data": data,
                 "condition": condition
-            })
+            }
+            with self.lock:
+                if self._tx_depth > 0:
+                    self._tx_sync_buffer.append(event)
+                else:
+                    self.sync_queue.append(event)
             
         return rowcount
 

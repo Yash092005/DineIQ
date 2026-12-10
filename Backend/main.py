@@ -28,6 +28,7 @@ from services.reviews import reviews_router
 from routes.dashboard import dashboard_router
 from routes.tickets import tickets_router
 from routes.kitchen import kitchen_router, _ensure_kitchen_columns
+from routes.order import _ensure_order_columns
 from services.dependencies import sqlite_db
 from config import GOOGLE_SHEETS_SYNC
 
@@ -37,8 +38,9 @@ async def lifespan(app: FastAPI):
     # 1. Initialize schema safely on brand-new DBs only (never mutates existing DBs)
     sqlite_db.ensure_schema()
 
-    # 2. Ensure kitchen columns on existing/new DBs after schema setup
+    # 2. Ensure kitchen & order columns on existing/new DBs after schema setup
     _ensure_kitchen_columns()
+    _ensure_order_columns()
 
     # 3. Start progressive Google Sheets sync only when enabled
     sync_task = None

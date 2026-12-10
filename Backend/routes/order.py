@@ -1,7 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
-from typing import List, Optional
-import os
+from typing import List, Optional, Union
 import datetime
 
 # Services & Agents
@@ -11,18 +10,54 @@ from agents.pricing import PricingAgent
 order_router = APIRouter()
 pricing_agent = PricingAgent()
 
+MAX_ITEM_QUANTITY = 100
+ACTIVE_MENU_STATES = {"ACTIVE", "1", "TRUE", "YES"}
+
+
+def _ensure_order_columns():
+    """
+    Idempotently adds Phase 4 order columns and idempotency index if missing.
+    Safe to call on startup after schema initialization.
+    """
+    tables = {
+        row["name"]
+        for row in sqlite_db.fetch_all("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    if "orders" not in tables:
+        return
+
+    existing_cols = {
+        row["name"] for row in sqlite_db.fetch_all("PRAGMA table_info(orders)")
+    }
+    if "payment_method" not in existing_cols:
+        sqlite_db.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT 'CASH'")
+    if "idempotency_key" not in existing_cols:
+        sqlite_db.execute("ALTER TABLE orders ADD COLUMN idempotency_key TEXT")
+    sqlite_db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency ON orders(idempotency_key)"
+    )
+
+
 # ---------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------
-def _get_next_sequential_id(table_name: str, id_column: str, prefix: str, padding: int = 4) -> str:
-    row = sqlite_db.fetch_one(f"SELECT {id_column} FROM {table_name} ORDER BY {id_column} DESC LIMIT 1")
-    if row and row[id_column]:
-        import re
-        match = re.search(r"(\d+)", str(row[id_column]))
-        if match:
-            num = int(match.group(1))
-            return f"{prefix}_{str(num + 1).zfill(padding)}"
-    return f"{prefix}_{'1'.zfill(padding)}"
+def _get_next_order_id() -> str:
+    """
+    Must be called inside an active BEGIN IMMEDIATE transaction so concurrent
+    writers cannot generate duplicate order IDs.
+    """
+    row = sqlite_db.fetch_one(
+        "SELECT MAX(CAST(SUBSTR(order_id, 5) AS INTEGER)) AS max_num "
+        "FROM orders WHERE order_id LIKE 'Ord_%'"
+    )
+    next_num = int(row["max_num"]) + 1 if row and row["max_num"] is not None else 1
+    while True:
+        candidate = f"Ord_{str(next_num).zfill(4)}"
+        exists = sqlite_db.fetch_one("SELECT 1 FROM orders WHERE order_id = ?", (candidate,))
+        if not exists:
+            return candidate
+        next_num += 1
+
 
 # ---------------------------------------------------------
 # Request Models
@@ -45,9 +80,12 @@ class OrderRequest(BaseModel):
     customer_email: str
     cart_items: List[CartItem]
     discount_amount: float = 0.0
-    final_total: float
+    final_total: Optional[float] = 0.0
     instructions: Optional[str] = None
-    table_number: Optional[str] = None
+    table_number: Optional[Union[str, int]] = None
+    payment_method: Optional[str] = "CASH"
+    idempotency_key: Optional[str] = None
+    coupon_code: Optional[str] = None
 
 # ---------------------------------------------------------
 # Endpoints
@@ -93,71 +131,172 @@ async def get_pricing_strategy(req: PricingRequest):
 
 
 @order_router.post("/place-order")
-async def place_order(req: OrderRequest):
+async def place_order(
+    req: OrderRequest,
+    x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
+):
     """
-    Finalizes the order and saves to Google Sheets with correct schema.
-    Schema Orders: [Order_ID, Customer_ID, Customer_Name, Order_Price, Order_Created_DateTime, Order_Status]
-    Schema Order_Items: [Order_Item_ID, Order_ID, Item_ID, Item_Name, Item_Quantity, Item_Price]
+    Finalizes the order atomically with server-side pricing, menu availability
+    validation, customer FK integrity, and idempotency protection.
     """
-    # 0. Generate Sequential Order ID
-    order_id = _get_next_sequential_id("orders", "order_id", "Ord")
-    timestamp = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-    
-    try:
-        # 0. Look up Customer details from Customer_Auth (Normalized)
-        target_email = req.customer_email.strip().lower()
-        user_row = sqlite_db.fetch_one("SELECT customer_id, name FROM customers WHERE LOWER(email) = ?", (target_email,))
-        customer_id = user_row["customer_id"] if user_row else "Unknown"
-        customer_name = user_row["name"] if user_row else "Unknown"
+    if not req.cart_items:
+        raise HTTPException(status_code=400, detail="Cart cannot be empty")
 
-        # 1. Save to Orders Table
-        sqlite_db.insert("orders", {
-            "order_id": order_id,
-            "customer_id": customer_id,
-            "order_price": req.final_total,
-            "created_at": timestamp,
-            "status": "CREATED",
-            "table_number": req.table_number or "N/A"
-        })
-        
-        # 2. Save to Order_Items Table
-        for idx, item in enumerate(req.cart_items, 1):
-            order_item_id = f"{order_id}_Item_{str(idx).zfill(4)}"
-            
-            # Use frontend names or fallbacks
-            item_id = item.Item_ID or item.id or "Unknown"
-            sqlite_db.insert("order_items", {
-                "order_item_id": order_item_id,
+    idem_key = (req.idempotency_key or x_idempotency_key or "").strip() or None
+    timestamp = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    target_email = (req.customer_email or "").strip().lower()
+    table_str = str(req.table_number).strip() if req.table_number is not None and str(req.table_number).strip() != "" else "N/A"
+    payment_method = (req.payment_method or "CASH").strip().upper() or "CASH"
+
+    customer_id: Optional[str] = None
+    order_id: str = ""
+    server_final_total: float = 0.0
+
+    try:
+        with sqlite_db.transaction():
+            # 1. Idempotency check
+            if idem_key:
+                existing_order = sqlite_db.fetch_one(
+                    "SELECT order_id, order_price FROM orders WHERE idempotency_key = ?",
+                    (idem_key,),
+                )
+                if existing_order:
+                    return {
+                        "status": "success",
+                        "order_id": existing_order["order_id"],
+                        "final_total": float(existing_order["order_price"] or 0.0),
+                        "deduplicated": True,
+                        "message": "Order placed successfully",
+                    }
+
+            # 2. Validate quantities, menu existence/availability, and compute authoritative prices
+            validated_items = []
+            subtotal = 0.0
+            for item in req.cart_items:
+                qty = item.quantity
+                if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1 or qty > MAX_ITEM_QUANTITY:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Invalid quantity {qty!r}; must be an integer between 1 and {MAX_ITEM_QUANTITY}",
+                    )
+
+                item_id = (item.Item_ID or item.id or "").strip()
+                if not item_id:
+                    raise HTTPException(status_code=400, detail="Each cart item must include a valid item_id")
+
+                menu_row = sqlite_db.fetch_one(
+                    "SELECT item_id, name, current_price, is_active FROM menu WHERE item_id = ?",
+                    (item_id,),
+                )
+                if not menu_row:
+                    raise HTTPException(status_code=400, detail=f"Menu item '{item_id}' does not exist")
+
+                is_active_val = str(menu_row.get("is_active", "")).strip().upper()
+                if is_active_val not in ACTIVE_MENU_STATES:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Menu item '{menu_row.get('name') or item_id}' is currently unavailable",
+                    )
+
+                unit_price = float(menu_row.get("current_price") or 0.0)
+                if unit_price < 0:
+                    raise HTTPException(status_code=400, detail=f"Invalid menu price for '{item_id}'")
+
+                subtotal += unit_price * qty
+                validated_items.append({
+                    "item_id": menu_row["item_id"],
+                    "quantity": qty,
+                    "price": unit_price,
+                })
+
+            # 3. Resolve customer identity safely (NULL for guest/unregistered to satisfy FK)
+            order_count = 0
+            if target_email:
+                user_row = sqlite_db.fetch_one(
+                    "SELECT customer_id FROM customers WHERE LOWER(email) = ?",
+                    (target_email,),
+                )
+                if user_row:
+                    customer_id = user_row["customer_id"]
+                    count_row = sqlite_db.fetch_one(
+                        "SELECT COUNT(*) AS c FROM orders WHERE customer_id = ?",
+                        (customer_id,),
+                    )
+                    order_count = count_row["c"] if count_row else 0
+
+            # 4. Server-side tax & coupon calculation (never trust client totals)
+            taxes = round(subtotal * 0.05)
+            discount_amount = 0.0
+            if req.coupon_code:
+                code = req.coupon_code.strip().upper()
+                coupons = pricing_agent._get_coupons(order_count, subtotal)
+                matched = next((c for c in coupons if str(c.get("code", "")).upper() == code), None)
+                if not matched or subtotal < float(matched.get("minOrderValue") or 0):
+                    raise HTTPException(status_code=400, detail=f"Coupon '{code}' is invalid or ineligible")
+                if code == "WELCOME100" and order_count > 0:
+                    raise HTTPException(status_code=400, detail="Coupon 'WELCOME100' is for first orders only")
+                if matched.get("type") == "flat":
+                    discount_amount = float(matched.get("discountAmount") or 0)
+                elif matched.get("type") in ("percent", "tiered"):
+                    discount_amount = float(round(subtotal * (float(matched.get("discountPercent") or 0) / 100.0)))
+
+            server_final_total = max(0.0, round(subtotal + taxes - discount_amount, 2))
+
+            # 5. Generate safe sequential Order ID inside transaction
+            order_id = _get_next_order_id()
+
+            # 6. Atomic insert into orders and order_items
+            sqlite_db.insert("orders", {
                 "order_id": order_id,
-                "item_id": item_id,
-                "quantity": item.quantity,
-                "price": item.Current_Price or item.price or 0.0
+                "customer_id": customer_id,
+                "order_price": server_final_total,
+                "created_at": timestamp,
+                "status": "CREATED",
+                "table_number": table_str,
+                "instructions": req.instructions or "",
+                "payment_method": payment_method,
+                "idempotency_key": idem_key,
             })
-        
+
+            for idx, v_item in enumerate(validated_items, 1):
+                order_item_id = f"{order_id}_Item_{str(idx).zfill(4)}"
+                sqlite_db.insert("order_items", {
+                    "order_item_id": order_item_id,
+                    "order_id": order_id,
+                    "item_id": v_item["item_id"],
+                    "quantity": v_item["quantity"],
+                    "price": v_item["price"],
+                })
+
         # ===================================================================
-        # 🤖 TRIGGER CATEGORIZATION AGENT
-        # Automatically categorize the customer after order placement
+        # 🤖 TRIGGER CATEGORIZATION AGENT (registered customers only)
         # ===================================================================
-        try:
-            from agents.categorization import categorize_single_customer
-            
-            print(f"\n🤖 Triggering categorization for customer: {customer_id}")
-            categorization_success = categorize_single_customer(customer_id)
-            
-            if categorization_success:
-                print(f"✅ Categorization completed successfully for customer {customer_id}")
-            else:
-                print(f"⚠️ Categorization failed for customer {customer_id}, but order was saved")
-                
-        except Exception as e:
-            # Fail-safe: Don't let categorization errors break order placement
-            print(f"⚠️ Categorization error for customer {customer_id}: {e}")
-            
-        return {"status": "success", "order_id": order_id, "message": "Order placed successfully"}
-        
+        if customer_id:
+            try:
+                from agents.categorization import categorize_single_customer
+
+                print(f"\n🤖 Triggering categorization for customer: {customer_id}")
+                categorization_success = categorize_single_customer(customer_id)
+
+                if categorization_success:
+                    print(f"✅ Categorization completed successfully for customer {customer_id}")
+                else:
+                    print(f"⚠️ Categorization failed for customer {customer_id}, but order was saved")
+
+            except Exception as e:
+                print(f"⚠️ Categorization error for customer {customer_id}: {e}")
+
+        return {
+            "status": "success",
+            "order_id": order_id,
+            "final_total": server_final_total,
+            "message": "Order placed successfully",
+        }
+
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"Order Placement Error: {e}")
-        from fastapi import HTTPException
         raise HTTPException(status_code=500, detail="Failed to place order")
 
 @order_router.get("/order-history/{email}")

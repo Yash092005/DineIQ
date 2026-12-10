@@ -24,19 +24,7 @@ class TestSecurityPhase3(unittest.TestCase):
         os.environ["JWT_SECRET"] = "test-only-ephemeral-jwt-secret-key-32bytes"
 
         for mod in list(sys.modules):
-            if mod in (
-                "main",
-                "services.dependencies",
-                "services.security",
-                "services.DineIQ_Database_Sync",
-                "routes.auth",
-                "routes.dashboard",
-                "routes.tickets",
-                "routes.kitchen",
-                "services.campaigns",
-                "services.reviews",
-                "agents.menu",
-            ):
+            if mod == "main" or mod.startswith(("routes.", "agents.", "services.")):
                 sys.modules.pop(mod, None)
 
         import main as app_main
