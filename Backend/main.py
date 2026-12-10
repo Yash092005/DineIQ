@@ -6,6 +6,8 @@
 # CRITICAL: Import startup FIRST to decode credentials before any other imports
 # import startup  # This decodes Base64 credentials if on Render
 
+from contextlib import asynccontextmanager
+import asyncio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import os
@@ -25,13 +27,38 @@ from agents.monitoring import monitoring_router
 from services.reviews import reviews_router
 from routes.dashboard import dashboard_router
 from routes.tickets import tickets_router
-from routes.kitchen import kitchen_router
+from routes.kitchen import kitchen_router, _ensure_kitchen_columns
+from services.dependencies import sqlite_db
+from config import GOOGLE_SHEETS_SYNC
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 1. Initialize schema safely on brand-new DBs only (never mutates existing DBs)
+    sqlite_db.ensure_schema()
+
+    # 2. Ensure kitchen columns on existing/new DBs after schema setup
+    _ensure_kitchen_columns()
+
+    # 3. Start progressive Google Sheets sync only when enabled
+    sync_task = None
+    if GOOGLE_SHEETS_SYNC:
+        from services.DineIQ_Database_Sync import start_progressive_sync
+        sync_task = asyncio.create_task(start_progressive_sync())
+
+    try:
+        yield
+    finally:
+        if sync_task is not None:
+            sync_task.cancel()
+            try:
+                await sync_task
+            except asyncio.CancelledError:
+                pass
 
 
 # Initialize App
-app = FastAPI(title="DineIQ Backend API", version="2.0")
+app = FastAPI(title="DineIQ Backend API", version="2.0", lifespan=lifespan)
 
 # CORS Configuration
 # Allow both production (Vercel) and development (localhost) origins
@@ -86,16 +113,6 @@ app.include_router(kitchen_router, prefix="/kitchen", tags=["Kitchen"])
 
 
 
-
-# ---------------------------------------------------------
-# Application Startup
-# ---------------------------------------------------------
-@app.on_event("startup")
-async def startup_event():
-    import asyncio
-    from services.DineIQ_Database_Sync import start_progressive_sync
-    # Start the progressive sync worker to sync SQLite changes to Google Sheets
-    asyncio.create_task(start_progressive_sync())
 
 # ---------------------------------------------------------
 # Health Check

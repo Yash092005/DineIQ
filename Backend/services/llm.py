@@ -43,27 +43,32 @@ class GeminiClient:
                         Defaults to GEMINI_API_KEY_COMMON env var if omitted.
         :param model_name: Gemini model name (defaults to GEMINI_MODEL env var)
         """
-        self.api_key    = api_key or os.getenv("GEMINI_API_KEY_COMMON")
+        self._api_key_override = api_key
+        self._model_name_override = model_name
+        self.api_key = api_key or os.getenv("GEMINI_API_KEY_COMMON")
         self.model_name = model_name or os.getenv("GEMINI_MODEL")
+        self._model = None
+
+    # -------------------------------------------------------------------
+    # 🔧 Gemini LLM Init (lazy)
+    # -------------------------------------------------------------------
+    def _init_gemini(self):
+        self.api_key = self._api_key_override or os.getenv("GEMINI_API_KEY_COMMON")
+        self.model_name = self._model_name_override or os.getenv("GEMINI_MODEL")
 
         if not self.api_key:
             raise ValueError(
                 "No Gemini API key provided. "
-                "Pass api_key= or set GEMINI_API_KEY in .env"
+                "Pass api_key= or set GEMINI_API_KEY_COMMON in .env"
             )
 
         if not self.model_name:
             raise ValueError("GEMINI_MODEL is not set in .env")
 
-        self._model = self._init_gemini()
-
-    # -------------------------------------------------------------------
-    # 🔧 Gemini LLM Init
-    # -------------------------------------------------------------------
-    def _init_gemini(self):
         import google.generativeai as genai
         genai.configure(api_key=self.api_key)
-        return genai.GenerativeModel(self.model_name)
+        self._model = genai.GenerativeModel(self.model_name)
+        return self._model
 
     # Back-compat alias (used in categorization.py)
     def init_gemini(self):
@@ -88,6 +93,8 @@ class GeminiClient:
         :param error_sleep: Seconds to wait on other errors
         :return: Generated text or None
         """
+        if self._model is None:
+            self._init_gemini()
         for attempt in range(1, max_retries + 1):
             try:
                 response = self._model.generate_content(prompt)
@@ -151,8 +158,15 @@ class GroqClient:
         :param api_key: Groq API key (defaults to GROQ_API_KEY env var)
         :param model_name: Groq model (defaults to GROQ_MODEL env var)
         """
+        self._api_key_override = api_key
+        self._model_name_override = model_name
         self.api_key = api_key or os.getenv("GROQ_API_KEY")
         self.model_name = model_name or os.getenv("GROQ_MODEL", "llama3-70b-8192")
+        self._client = None
+
+    def _init_groq(self):
+        self.api_key = self._api_key_override or os.getenv("GROQ_API_KEY")
+        self.model_name = self._model_name_override or os.getenv("GROQ_MODEL", "llama3-70b-8192")
 
         if not self.api_key:
             raise ValueError("GROQ_API_KEY missing")
@@ -162,6 +176,7 @@ class GroqClient:
             api_key=self.api_key,
             base_url="https://api.groq.com/openai/v1",
         )
+        return self._client
 
     # -------------------------------------------------------------------
     # 🧠 Groq LLM Call (with retry)
@@ -175,6 +190,8 @@ class GroqClient:
         """
         Call Groq with basic retry logic.
         """
+        if self._client is None:
+            self._init_groq()
         for attempt in range(1, max_retries + 1):
             try:
                 response = self._client.chat.completions.create(

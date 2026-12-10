@@ -34,9 +34,6 @@ class MenuAgent:
         self.menu_sheet_name = "Menu"
         self.external_menu_url = os.getenv("EXTERNAL_MENU_URL")
 
-        if not self.spreadsheet_id:
-            raise ValueError("SPREADSHEET_ID is not set in environment variables")
-
         # Use centralized singletons — no new connections created
         self.sheets_client = _sheets_singleton
         self.gemini_client  = _gemini_singleton

@@ -1,0 +1,93 @@
+import importlib
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+
+class TestStartupPhase2(unittest.TestCase):
+    def test_fastapi_starts_without_ai_or_sheets_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            temp_db = os.path.join(tmp, "startup_test.db")
+            env_keys = [
+                "DB_PATH",
+                "GEMINI_API_KEY_MENU",
+                "GEMINI_API_KEY_CHAT_INSIGHTS",
+                "GEMINI_API_KEY_DIETARY_INSIGHTS",
+                "GEMINI_API_KEY_COMMON",
+                "GEMINI_MODEL",
+                "GROQ_API_KEY",
+                "SPREADSHEET_ID",
+                "SERVICE_ACCOUNT_FILE",
+            ]
+            saved_env = {k: os.environ.get(k) for k in env_keys}
+            try:
+                for k in env_keys:
+                    os.environ.pop(k, None)
+                os.environ["DB_PATH"] = temp_db
+
+                # Freshly import dependencies & main with clean env
+                for mod in list(sys.modules):
+                    if mod in ("main", "services.dependencies", "services.DineIQ_Database_Sync", "routes.kitchen", "agents.menu", "agents.recommendation"):
+                        sys.modules.pop(mod, None)
+
+                import main as app_main
+                importlib.reload(app_main)
+
+                with TestClient(app_main.app) as client:
+                    r_health = client.get("/health")
+                    self.assertEqual(r_health.status_code, 200)
+                    self.assertEqual(r_health.json(), {"status": "ok"})
+
+                    r_root = client.get("/")
+                    self.assertEqual(r_root.status_code, 200)
+
+                    # Core SQLite endpoints work with zero AI/Sheets keys
+                    r_summary = client.get("/dashboard/analytics/summary")
+                    self.assertEqual(r_summary.status_code, 200)
+
+                    r_kitchen = client.get("/kitchen/orders")
+                    self.assertEqual(r_kitchen.status_code, 200)
+
+                    r_staff = client.post("/auth/staff/login", json={"method": "email", "value": "nobody@test.com"})
+                    self.assertEqual(r_staff.status_code, 200)
+                    self.assertEqual(r_staff.json()["status"], "not_found")
+
+                # Verify kitchen columns exist after startup
+                from services.dependencies import sqlite_db, gemini_common, groq_common
+                order_cols = {r["name"] for r in sqlite_db.fetch_all("PRAGMA table_info(orders)")}
+                item_cols = {r["name"] for r in sqlite_db.fetch_all("PRAGMA table_info(order_items)")}
+                self.assertIn("instructions", order_cols)
+                self.assertIn("status", item_cols)
+                self.assertIn("special_instructions", item_cols)
+
+                # Lazy AI clients still raise ValueError only when invoked without keys
+                with self.assertRaises(ValueError):
+                    gemini_common.call_gemini_with_retry("hello")
+                with self.assertRaises(ValueError):
+                    groq_common.call_groq_with_retry("hello")
+
+                # Insert a row and restart lifespan to verify existing data is preserved
+                sqlite_db.insert("menu", {"item_id": "KEEP_1", "name": "Keep Dish", "is_active": "ACTIVE"}, queue_for_sync=False)
+                with TestClient(app_main.app) as client2:
+                    self.assertEqual(client2.get("/health").status_code, 200)
+                rows = sqlite_db.fetch_all("SELECT * FROM menu WHERE item_id = 'KEEP_1'")
+                self.assertEqual(len(rows), 1)
+                sqlite_db.close()
+            finally:
+                for k, v in saved_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
+
+if __name__ == "__main__":
+    unittest.main()
+

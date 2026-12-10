@@ -8,7 +8,14 @@ from config import GOOGLE_SHEETS_SYNC
 # ---------------------------------------------------------
 # Configuration & Constants
 # ---------------------------------------------------------
-sheets = SheetsClient(spreadsheet_id=os.getenv("SPREADSHEET_ID"))
+sheets = None
+
+def get_sheets_client() -> SheetsClient:
+    """Lazy-initialize SheetsClient only when Google Sheets sync is active."""
+    global sheets
+    if sheets is None:
+        sheets = SheetsClient(spreadsheet_id=os.getenv("SPREADSHEET_ID"))
+    return sheets
 
 TABLE_TO_SHEET = {
     "customers": "Customer_Auth",
@@ -151,6 +158,7 @@ def _map_to_sheet_row(sheet_name: str, data: dict, headers: list) -> list:
 
 async def perform_full_sync():
     """ Runs a full re-sync of all major tables to Google Sheets. """
+    client = get_sheets_client()
     print("🚀 Starting FULL synchronization to Google Sheets...")
     for table, sheet_name in TABLE_TO_SHEET.items():
         if table == "customer_auth": continue # Handled by customers table sync
@@ -165,7 +173,7 @@ async def perform_full_sync():
             try:
                 # We need a sample to get headers if we don't want to hardcode them
                 # But we can read the sheet once.
-                df_existing = sheets.read_sheet(sheet_name)
+                df_existing = client.read_sheet(sheet_name)
                 headers = df_existing.columns.tolist()
             except Exception:
                 # Fallback to hardcoded headers if sheet is totally empty/missing
@@ -179,7 +187,7 @@ async def perform_full_sync():
             mapped_rows = [_map_to_sheet_row(sheet_name, r, headers) for r in enriched_rows]
             df_new = pd.DataFrame(mapped_rows, columns=headers)
             
-            sheets.update_sheet(sheet_name, df_new)
+            client.update_sheet(sheet_name, df_new)
             print(f"✅ Full sync completed for {sheet_name} ({len(raw_rows)} rows)")
         except Exception as e:
             print(f"❌ Failed full sync for {table}: {e}")
@@ -195,6 +203,7 @@ async def start_progressive_sync(interval_seconds: int = 15):
         return
 
     # Trigger a Full Sync on startup to ensure Sheet integrity
+    client = get_sheets_client()
     print("🔄 Performing Initial Full Sync to ensure Google Sheets are up to date...")
     await perform_full_sync()
 
@@ -226,12 +235,12 @@ async def start_progressive_sync(interval_seconds: int = 15):
                             enriched = _get_enriched_data(table, data)
                             
                             # 2. Get Headers
-                            df_existing = sheets.read_sheet(sheet_name)
+                            df_existing = client.read_sheet(sheet_name)
                             headers = df_existing.columns.tolist()
                             
                             # 3. Map & Append
                             row = _map_to_sheet_row(sheet_name, enriched, headers)
-                            sheets.append_row(sheet_name, row)
+                            client.append_row(sheet_name, row)
                         except Exception as e:
                             print(f"⚠️ Failed progressive sync (INSERT) for {table}: {e}")
                     
@@ -244,13 +253,13 @@ async def start_progressive_sync(interval_seconds: int = 15):
                                 raw_rows = sqlite_db.fetch_all(f"SELECT * FROM {table}")
                                 enriched_rows = [_get_enriched_data(table, r) for r in raw_rows]
                                 
-                                df_existing = sheets.read_sheet(sheet_name)
+                                df_existing = client.read_sheet(sheet_name)
                                 headers = df_existing.columns.tolist()
                                 
                                 mapped_rows = [_map_to_sheet_row(sheet_name, r, headers) for r in enriched_rows]
                                 df_new = pd.DataFrame(mapped_rows, columns=headers)
                                 
-                                sheets.update_sheet(sheet_name, df_new)
+                                client.update_sheet(sheet_name, df_new)
                                 processed_sheets.add(sheet_name)
                             except Exception as e:
                                 print(f"⚠️ Failed progressive sync (UPDATE) for {table}: {e}")
