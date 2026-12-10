@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from typing import Optional
 from services.dependencies import sheets, sqlite_db
 from services.clean_nan import clean_nan
-from services.security import require_roles
+from services.security import assert_email_owner_or_staff, get_current_user, require_roles, STAFF_ROLES
 
 # --- Pydantic Models ---
 
@@ -246,9 +246,25 @@ review_service = ReviewService()
 reviews_router = APIRouter()
 
 @reviews_router.post("/submit")
-async def submit_review_api(review: ReviewSubmission):
+async def submit_review_api(
+    review: ReviewSubmission,
+    current_user: dict = Depends(get_current_user),
+):
     try:
-        result = review_service.submit_review(review.model_dump())
+        payload = review.model_dump()
+        role = str(current_user.get("role", "")).lower()
+        if role not in STAFF_ROLES:
+            payload["Customer_ID"] = current_user["sub"]
+            payload["Customer_Email"] = current_user.get("email") or payload.get("Customer_Email", "")
+            payload["Customer_Name"] = current_user.get("name") or payload.get("Customer_Name", "")
+            if payload.get("Review_ID"):
+                existing = sqlite_db.fetch_one(
+                    "SELECT customer_id FROM reviews WHERE review_id = ?",
+                    (payload["Review_ID"],),
+                )
+                if existing and existing.get("customer_id") != current_user["sub"]:
+                    raise HTTPException(status_code=403, detail="Access denied: cannot modify another customer's review")
+        result = review_service.submit_review(payload)
         return result
     except HTTPException:
         raise
@@ -266,7 +282,11 @@ async def list_reviews_api(
         raise HTTPException(status_code=500, detail=str(e))
 
 @reviews_router.get("/customer/{email}")
-async def get_latest_review_api(email: str):
+async def get_latest_review_api(
+    email: str,
+    current_user: dict = Depends(get_current_user),
+):
+    assert_email_owner_or_staff(current_user, email)
     try:
         review = review_service.get_latest_review_by_customer(email)
         if not review:

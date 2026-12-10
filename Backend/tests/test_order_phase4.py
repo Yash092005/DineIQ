@@ -18,8 +18,10 @@ class TestOrderPhase4(unittest.TestCase):
         self.temp_db = os.path.join(self.tmp_dir.name, "order_test.db")
         self.saved_env = {
             "DB_PATH": os.environ.get("DB_PATH"),
+            "JWT_SECRET": os.environ.get("JWT_SECRET"),
         }
         os.environ["DB_PATH"] = self.temp_db
+        os.environ["JWT_SECRET"] = "test-only-phase4-jwt-secret-32bytes"
 
         for mod in list(sys.modules):
             if mod in (
@@ -38,7 +40,11 @@ class TestOrderPhase4(unittest.TestCase):
         self.client = self.client_cm.__enter__()
 
         from services.dependencies import sqlite_db
+        from services.security import create_access_token
         self.db = sqlite_db
+        self.cust_headers = {
+            "Authorization": f"Bearer {create_access_token('Cust_0001', 'customer', 'customer', email='alice@test.com', name='Alice')}"
+        }
 
         # Seed registered customer and menu items
         self.db.insert(
@@ -103,6 +109,7 @@ class TestOrderPhase4(unittest.TestCase):
         with patch("agents.categorization.categorize_single_customer", return_value=True):
             res = self.client.post(
                 "/place-order",
+                headers=self.cust_headers,
                 json={
                     "customer_email": "alice@test.com",
                     "cart_items": [
@@ -143,6 +150,7 @@ class TestOrderPhase4(unittest.TestCase):
         with patch.object(self.db, "insert", side_effect=failing_insert):
             res = self.client.post(
                 "/place-order",
+                headers=self.cust_headers,
                 json={
                     "customer_email": "alice@test.com",
                     "cart_items": [{"id": "Item_0001", "quantity": 1}],
@@ -156,6 +164,7 @@ class TestOrderPhase4(unittest.TestCase):
     def test_inactive_and_nonexistent_menu_items_rejected(self):
         r_inactive = self.client.post(
             "/place-order",
+            headers=self.cust_headers,
             json={
                 "customer_email": "alice@test.com",
                 "cart_items": [{"id": "Item_0003", "quantity": 1}],
@@ -166,6 +175,7 @@ class TestOrderPhase4(unittest.TestCase):
 
         r_missing = self.client.post(
             "/place-order",
+            headers=self.cust_headers,
             json={
                 "customer_email": "alice@test.com",
                 "cart_items": [{"id": "Item_9999", "quantity": 1}],
@@ -185,10 +195,12 @@ class TestOrderPhase4(unittest.TestCase):
         with patch("agents.categorization.categorize_single_customer", return_value=True):
             r1 = self.client.post(
                 "/place-order",
+                headers=self.cust_headers,
                 json={"customer_email": "alice@test.com", "cart_items": [{"id": "Item_0001", "quantity": 1}]},
             )
             r2 = self.client.post(
                 "/place-order",
+                headers=self.cust_headers,
                 json={"customer_email": "alice@test.com", "cart_items": [{"id": "Item_0002", "quantity": 1}]},
             )
         self.assertEqual(r1.status_code, 200)
@@ -203,8 +215,8 @@ class TestOrderPhase4(unittest.TestCase):
             "idempotency_key": "idem-uuid-12345",
         }
         with patch("agents.categorization.categorize_single_customer", return_value=True):
-            r1 = self.client.post("/place-order", json=payload)
-            r2 = self.client.post("/place-order", json=payload)
+            r1 = self.client.post("/place-order", headers=self.cust_headers, json=payload)
+            r2 = self.client.post("/place-order", headers=self.cust_headers, json=payload)
 
         self.assertEqual(r1.status_code, 200)
         self.assertEqual(r2.status_code, 200)
@@ -233,6 +245,7 @@ class TestOrderPhase4(unittest.TestCase):
         for bad_qty in (0, -3, 101, None):
             r = self.client.post(
                 "/place-order",
+                headers=self.cust_headers,
                 json={
                     "customer_email": "alice@test.com",
                     "cart_items": [{"id": "Item_0001", "quantity": bad_qty}],

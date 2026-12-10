@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from typing import List, Optional, Union
 import datetime
 
 # Services & Agents
 from services.dependencies import sqlite_db
+from services.security import assert_email_owner_or_staff, get_current_user, get_optional_user
 from agents.pricing import PricingAgent
 
 order_router = APIRouter()
@@ -139,6 +140,7 @@ async def get_pricing_strategy(req: PricingRequest):
 async def place_order(
     req: OrderRequest,
     x_idempotency_key: Optional[str] = Header(default=None, alias="X-Idempotency-Key"),
+    current_user: Optional[dict] = Depends(get_optional_user),
 ):
     """
     Finalizes the order atomically with server-side pricing, menu availability
@@ -216,12 +218,24 @@ async def place_order(
 
             # 3. Resolve customer identity safely (NULL for guest/unregistered to satisfy FK)
             order_count = 0
-            if target_email:
+            if current_user and str(current_user.get("role", "")).lower() == "customer":
+                customer_id = current_user["sub"]
+                count_row = sqlite_db.fetch_one(
+                    "SELECT COUNT(*) AS c FROM orders WHERE customer_id = ?",
+                    (customer_id,),
+                )
+                order_count = count_row["c"] if count_row else 0
+            elif target_email:
                 user_row = sqlite_db.fetch_one(
                     "SELECT customer_id FROM customers WHERE LOWER(email) = ?",
                     (target_email,),
                 )
                 if user_row:
+                    if not current_user:
+                        raise HTTPException(
+                            status_code=401,
+                            detail="Authentication required to place an order for a registered account",
+                        )
                     customer_id = user_row["customer_id"]
                     count_row = sqlite_db.fetch_one(
                         "SELECT COUNT(*) AS c FROM orders WHERE customer_id = ?",
@@ -305,11 +319,15 @@ async def place_order(
         raise HTTPException(status_code=500, detail="Failed to place order")
 
 @order_router.get("/order-history/{email}")
-async def get_order_history(email: str):
+async def get_order_history(
+    email: str,
+    current_user: dict = Depends(get_current_user),
+):
     """
-    Fetches order history for a specific customer.
+    Fetches order history for a specific customer (requires verified owner or staff).
     Joins Orders and Order_Items.
     """
+    assert_email_owner_or_staff(current_user, email)
     try:
         user_row = sqlite_db.fetch_one("SELECT customer_id FROM customers WHERE LOWER(email) = ?", (email.strip().lower(),))
         if not user_row:
@@ -363,18 +381,34 @@ async def call_waiter(req: WaiterCallRequest):
 
 
 @order_router.get("/active-order/{table_number}")
-async def get_active_order(table_number: str):
-    """Fetches the most recent non-terminal active order for a table."""
+async def get_active_order(
+    table_number: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Fetches the most recent non-terminal active order for a table (scoped to owner for customers)."""
     try:
-        latest = sqlite_db.fetch_one(
-            """
-            SELECT * FROM orders
-            WHERE table_number = ?
-              AND UPPER(COALESCE(status, 'CREATED')) NOT IN ('SERVED', 'CANCELLED', 'COMPLETED')
-            ORDER BY created_at DESC LIMIT 1
-            """,
-            (str(table_number),),
-        )
+        role = str(current_user.get("role", "")).lower()
+        if role == "customer":
+            latest = sqlite_db.fetch_one(
+                """
+                SELECT * FROM orders
+                WHERE table_number = ?
+                  AND customer_id = ?
+                  AND UPPER(COALESCE(status, 'CREATED')) NOT IN ('SERVED', 'CANCELLED', 'COMPLETED')
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (str(table_number), current_user["sub"]),
+            )
+        else:
+            latest = sqlite_db.fetch_one(
+                """
+                SELECT * FROM orders
+                WHERE table_number = ?
+                  AND UPPER(COALESCE(status, 'CREATED')) NOT IN ('SERVED', 'CANCELLED', 'COMPLETED')
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (str(table_number),),
+            )
 
         if not latest:
             return {"order": None}

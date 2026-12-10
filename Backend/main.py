@@ -17,8 +17,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Import Routers
-from routes.auth import auth_router
-from routes.order import order_router
+from routes.auth import auth_router, _ensure_auth_columns
+from routes.order import order_router, _ensure_order_columns
 from agents.menu import menu_router
 from agents.recommendation import recommendation_router
 from agents.chatbot import chatbot_router
@@ -38,9 +38,10 @@ async def lifespan(app: FastAPI):
     # 1. Initialize schema safely on brand-new DBs only (never mutates existing DBs)
     sqlite_db.ensure_schema()
 
-    # 2. Ensure kitchen & order columns on existing/new DBs after schema setup
+    # 2. Ensure kitchen, order, and auth columns on existing/new DBs after schema setup
     _ensure_kitchen_columns()
     _ensure_order_columns()
+    _ensure_auth_columns()
 
     # 3. Start progressive Google Sheets sync only when enabled
     sync_task = None

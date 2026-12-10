@@ -8,7 +8,7 @@ import re
 import json
 import asyncio
 import time
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 # ---------------------------------------------------------
@@ -24,6 +24,7 @@ SPREADSHEET_ID = os.environ.get("SPREADSHEET_ID", "").strip()
 # Centralized Singletons
 # ---------------------------------------------------------
 from services.dependencies import sheets as sheets_client, groq_chatbot as groq_client
+from services.security import assert_email_owner_or_staff, get_current_user, get_optional_user, STAFF_ROLES
 
 # ---------------------------------------------------------
 # Menu Agent (singleton via menu.py)
@@ -392,12 +393,25 @@ def health():
 # LLM CHAT ENDPOINT (3-step loop)
 # ---------------------------------------------------------
 @chatbot_router.post("/llm-chat", response_model=ChatResponse)
-async def llm_chat(req: ChatRequest):
+async def llm_chat(
+    req: ChatRequest,
+    current_user: dict | None = Depends(get_optional_user),
+):
     print("\n🔥 /llm-chat endpoint HIT (Agentic Loop)")
 
     try:
-        # 1️⃣ Check if customer exists based on provided details
-        customer = get_customer_details(req.clientEmail, req.clientPhone, req.clientId)
+        # 1️⃣ Only perform customer personalization lookup for verified JWT callers
+        customer = None
+        if current_user:
+            role = str(current_user.get("role", "")).lower()
+            if role in STAFF_ROLES:
+                customer = get_customer_details(req.clientEmail, req.clientPhone, req.clientId)
+            else:
+                customer = get_customer_details(
+                    current_user.get("email") or "",
+                    "",
+                    current_user.get("sub") or "",
+                )
         
         # Determine User State
         user_context_instruction = ""
@@ -405,23 +419,14 @@ async def llm_chat(req: ChatRequest):
         # Default name if guest
         real_client_name = req.clientName if req.clientName and req.clientName.lower() != "guest" else "Guest"
 
-        if customer:
-            # --- USER IS REGISTERED ---
+        if customer and current_user:
+            # --- USER IS REGISTERED & VERIFIED ---
             db_name = customer.get("Customer_Name", "Valued Customer")
-            db_email = customer.get("Customer_Email", "")
-            
-            # Use DB name if we have it
             if db_name:
                 real_client_name = db_name
 
-            if req.clientId:
-                # LOGGED IN
-                print(f"✅ User Logged In: {real_client_name}")
-                user_context_instruction = f"User STATUS: LOGGED IN.\nName: {real_client_name}.\nINSTRUCTION: Address them warmly by name. Do NOT ask for login/signup."
-            else:
-                # RECOGNIZED BUT NOT LOGGED IN
-                print(f"⚠️ User Registered but NOT Logged In: {real_client_name}")
-                user_context_instruction = f"User STATUS: REGISTERED BUT NOT LOGGED IN.\nName: {real_client_name}.\nEmail Matches: {db_email}.\nINSTRUCTION: Address them by name. You MUST politely ask them to LOGIN for the best experience. Assure them that this chat IS being saved to their account."
+            print(f"✅ User Logged In: {real_client_name}")
+            user_context_instruction = f"User STATUS: LOGGED IN.\nName: {real_client_name}.\nINSTRUCTION: Address them warmly by name. Do NOT ask for login/signup."
         else:
             # NOT REGISTERED / GUEST
             print("❌ User NOT Registered / Guest")
@@ -519,16 +524,27 @@ def generate_next_chat_id():
 # SAVE CHAT SESSION ENDPOINT
 # ---------------------------------------------------------
 @chatbot_router.post("/save-chat")
-async def save_chat(session: ChatSession):
+async def save_chat(
+    session: ChatSession,
+    current_user: dict = Depends(get_current_user),
+):
     """
     Receives chat session and saves it only if
-    customer exists in Customer_Auth sheet.
+    customer exists in Customer_Auth sheet and caller owns the session.
     """
     print("\n🔥 /save-chat endpoint HIT")
+    role = str(current_user.get("role", "")).lower()
+    if role not in STAFF_ROLES:
+        if session.clientEmail:
+            assert_email_owner_or_staff(current_user, session.clientEmail)
+        if session.clientId and session.clientId != current_user["sub"]:
+            raise HTTPException(status_code=403, detail="Access denied: cannot save chat for another customer")
 
     try:
-        # 1️⃣ Find existing customer (Try ID first, then email, then phone)
-        customer = get_customer_details(session.clientEmail, session.clientPhone, session.clientId)
+        # 1️⃣ Find existing customer (use verified identity for customers)
+        lookup_email = current_user.get("email") if role not in STAFF_ROLES else session.clientEmail
+        lookup_id = current_user["sub"] if role not in STAFF_ROLES else session.clientId
+        customer = get_customer_details(lookup_email, session.clientPhone, lookup_id)
         
         customer_id = customer.get("Customer_ID") if customer else None
         customer_name = customer.get("Customer_Name") if customer else session.clientName

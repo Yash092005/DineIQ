@@ -93,6 +93,32 @@ def get_current_user(
     return decode_access_token(credentials.credentials)
 
 
+def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+) -> dict | None:
+    if not credentials or not credentials.credentials:
+        return None
+    if credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication scheme",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return decode_access_token(credentials.credentials)
+
+
+def assert_email_owner_or_staff(current_user: dict, target_email: str) -> None:
+    role = str(current_user.get("role", "")).lower()
+    if role in STAFF_ROLES:
+        return
+    token_email = str(current_user.get("email", "")).strip().lower()
+    if not token_email or token_email != str(target_email or "").strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: you may only access your own resources",
+        )
+
+
 def get_current_staff(user: dict = Depends(get_current_user)) -> dict:
     user_type = str(user.get("type", "")).lower()
     role = str(user.get("role", "")).lower()

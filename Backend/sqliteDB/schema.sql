@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS customer_auth (
     customer_id TEXT PRIMARY KEY,
     otp_hash TEXT,
     otp_expires_at TEXT,
+    otp_attempts INTEGER DEFAULT 0,
+    otp_sent_at INTEGER DEFAULT 0,
     FOREIGN KEY (customer_id) REFERENCES customers(customer_id)
 );
 
@@ -204,6 +206,8 @@ CREATE TABLE IF NOT EXISTS master_auth (
     master_id TEXT PRIMARY KEY,
     otp_hash TEXT,
     otp_expires_at TEXT,
+    otp_attempts INTEGER DEFAULT 0,
+    otp_sent_at INTEGER DEFAULT 0,
     FOREIGN KEY (master_id) REFERENCES master(master_id)
 );
 
@@ -228,6 +232,8 @@ CREATE TABLE IF NOT EXISTS staff_auth (
     staff_id TEXT PRIMARY KEY,
     otp_hash TEXT,
     otp_expires_at TEXT,
+    otp_attempts INTEGER DEFAULT 0,
+    otp_sent_at INTEGER DEFAULT 0,
     FOREIGN KEY (staff_id) REFERENCES staff(staff_id)
 );
 

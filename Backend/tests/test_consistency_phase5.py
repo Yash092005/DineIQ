@@ -102,6 +102,10 @@ class TestConsistencyPhase5(unittest.TestCase):
         tok = self.create_token("Staff_0001", "manager", "staff", name="Manager")
         return {"Authorization": f"Bearer {tok}"}
 
+    def _cust_headers(self):
+        tok = self.create_token("Cust_0001", "customer", "customer", email="Alice@Test.com", name="Alice")
+        return {"Authorization": f"Bearer {tok}"}
+
     def test_item_addons_respects_skip_pitch_in_body_and_veg_fallback(self):
         with patch("agents.recommendation.recommendation_agent._generate_ai_pitch") as mock_pitch:
             res = self.client.post(
@@ -136,7 +140,7 @@ class TestConsistencyPhase5(unittest.TestCase):
             {"order_id": "Ord_0001", "customer_id": "Cust_0001", "order_price": 250.0, "status": "SERVED", "table_number": "5"},
             queue_for_sync=False,
         )
-        res = self.client.get("/active-order/5")
+        res = self.client.get("/active-order/5", headers=self._cust_headers())
         self.assertEqual(res.status_code, 200)
         self.assertIsNone(res.json()["order"])
 
@@ -187,10 +191,12 @@ class TestConsistencyPhase5(unittest.TestCase):
     def test_repeat_preferences_save_and_combo_dietary_lookup(self):
         r1 = self.client.post(
             "/save-preferences",
+            headers=self._cust_headers(),
             json={"email": "alice@test.com", "preferences": {"1": "Vegetarian", "2": "Green Soup"}},
         )
         r2 = self.client.post(
             "/save-preferences",
+            headers=self._cust_headers(),
             json={"email": "alice@test.com", "preferences": {"1": "Vegan", "2": "Green Soup"}},
         )
         self.assertEqual(r1.status_code, 200)
@@ -203,6 +209,7 @@ class TestConsistencyPhase5(unittest.TestCase):
     def test_reviews_preserve_other_rows_and_return_404_not_500(self):
         r1 = self.client.post(
             "/reviews/submit",
+            headers=self._cust_headers(),
             json={
                 "Customer_Email": "alice@test.com",
                 "Food_Quality": 5, "Service": 5, "Cleanliness": 5, "Value_For_Money": 5, "Overall_Experience": 5,
@@ -211,6 +218,7 @@ class TestConsistencyPhase5(unittest.TestCase):
         )
         r2 = self.client.post(
             "/reviews/submit",
+            headers=self._mgr_headers(),
             json={
                 "Customer_Email": "guest_rev@test.com",
                 "Food_Quality": 4, "Service": 4, "Cleanliness": 4, "Value_For_Money": 4, "Overall_Experience": 4,
@@ -242,7 +250,7 @@ class TestConsistencyPhase5(unittest.TestCase):
         self.assertEqual(missing.status_code, 404)
 
         # Case-insensitive latest review lookup
-        latest = self.client.get("/reviews/customer/ALICE@TEST.COM")
+        latest = self.client.get("/reviews/customer/ALICE@TEST.COM", headers=self._cust_headers())
         self.assertEqual(latest.status_code, 200)
         self.assertEqual(latest.json()["Review_ID"], rev1_id)
 

@@ -2,11 +2,12 @@ import os
 import traceback
 import pandas as pd
 from typing import List, Dict, Optional
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 # Centralized Singletons
 from services.dependencies import sheets as _sheets, gemini_common as _gemini_combos, groq_common as _groq_pitch
+from services.security import assert_email_owner_or_staff, get_current_user
 from agents.menu import get_menu_agent
 from services.clean_nan import clean_nan
 
@@ -693,7 +694,11 @@ def get_upsell_items():
     return clean_nan(recommendation_agent.get_upsell_items())
 
 @recommendation_router.post("/save-preferences")
-def save_preferences(req: PreferencesRequest):
+def save_preferences(
+    req: PreferencesRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    assert_email_owner_or_staff(current_user, req.email)
     return recommendation_agent.save_user_preference(req.email, req.preferences)
 
 @recommendation_router.post("/generate-combos")
