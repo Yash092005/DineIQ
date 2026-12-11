@@ -47,8 +47,9 @@ export default function CartPage() {
   const [upsells, setUpsells] = useState<any>({});
   const [coupons, setCoupons] = useState<any[]>([]);
   const [aiCombos, setAiCombos] = useState<any[]>([]);
-  const [showCoupons, setShowCoupons] = useState(false);
+  const [showCoupons, setShowCoupons] = useState(true);
   const [selectedCoupon, setSelectedCoupon] = useState<any>(null);
+  const [couponManuallyRemoved, setCouponManuallyRemoved] = useState(false);
 
   // Fetch Recommendations & Nudge when cart changes
   useEffect(() => {
@@ -119,7 +120,7 @@ export default function CartPage() {
 
   // Auto-Apply Coupon Logic (Adapted from Sana_DineIQ)
   useEffect(() => {
-    if (coupons.length > 0 && !selectedCoupon) {
+    if (coupons.length > 0 && !selectedCoupon && !couponManuallyRemoved) {
       let bestCoupon = null;
       let maxDiscount = 0;
 
@@ -142,7 +143,7 @@ export default function CartPage() {
         setSelectedCoupon(bestCoupon);
       }
     }
-  }, [coupons, totalPrice, selectedCoupon]);
+  }, [coupons, totalPrice, selectedCoupon, couponManuallyRemoved]);
 
   useEffect(() => {
     if (selectedCoupon && totalPrice < (selectedCoupon.minOrderValue || 0)) {
@@ -491,6 +492,7 @@ export default function CartPage() {
               <button
                 onClick={(e) => {
                   e.stopPropagation();
+                  setCouponManuallyRemoved(true);
                   setSelectedCoupon(null);
                 }}
                 className="text-[11px] font-bold uppercase"
@@ -532,190 +534,252 @@ export default function CartPage() {
         {showCoupons && (
           <div className="mt-4 space-y-4 animate-fade-in pl-1">
 
-            {/* 1. Campaign Offers (Horizontal Scroll) */}
+            {/* 1. Campaign Offers */}
             <div>
-              <h5 className="text-xs font-bold text-gray-500 uppercase mb-2">Best Offers</h5>
+              <h5 className="text-xs font-bold text-gray-500 uppercase mb-2">
+                Best Offers
+              </h5>
+
               <div className="flex gap-3 overflow-x-auto hide-scrollbar pb-2">
-                {coupons.filter(c => c.type === 'campaign').map((offer) => (
-                  <div
-                    key={offer.id}
-                    onClick={() => {
-                      setSelectedCoupon(offer);
-                      setShowCoupons(false);
-                    }}
-                    className={`relative flex-shrink-0 w-64 h-32 rounded-xl overflow-hidden cursor-pointer active:scale-95 transition-transform border ${selectedCoupon?.id === offer.id ? 'ring-2 ring-primary' : 'border-transparent'}`}
-                  >
-                    <img src={offer.image} className="absolute inset-0 w-full h-full object-cover" />
-                    <div className={`absolute inset-0 bg-gradient-to-r ${offer.bgColor === 'gradient-gold' ? 'from-yellow-500/80' : 'from-black/70'} to-transparent p-4 flex flex-col justify-center text-white`}>
-                      <span className="text-[10px] font-bold uppercase opacity-90">{offer.subtitle}</span>
-                      <h3 className="text-2xl font-black leading-none">{offer.title}</h3>
-                      <button className="mt-2 text-[10px] bg-white/20 backdrop-blur-md px-3 py-1 rounded-full self-start font-bold">
-                        APPLY
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                {coupons
+                  .filter(c => c.type === 'flat' || c.type === 'percent')
+                  .map((offer) => {
+                    const isEligible = totalPrice >= (offer.minOrderValue || 0);
+                    const isApplied = selectedCoupon?.code === offer.code;
+
+                    return (
+                      <div
+                        key={offer.code}
+                        className="flex-shrink-0 w-64 rounded-xl border bg-white p-4 shadow-sm"
+                      >
+                        <h3 className="text-lg font-black text-gray-900">
+                          {offer.code}
+                        </h3>
+
+                        <p className="text-sm font-bold text-green-700 mt-1">
+                          {offer.title}
+                        </p>
+
+                        <p className="text-xs text-gray-500 mt-1">
+                          {offer.subtitle}
+                        </p>
+
+                        <p className="text-xs mt-2 text-gray-500">
+                          {isEligible
+                            ? 'Available'
+                            : `Add KSh ${offer.minOrderValue - totalPrice} more`}
+                        </p>
+
+                        <Button
+                          size="sm"
+                          disabled={!isEligible}
+                          onClick={() => {
+                            setSelectedCoupon(offer);
+                            setCouponManuallyRemoved(false);
+                            setShowCoupons(true);
+                          }}
+                          className="mt-3 w-full"
+                        >
+                          {isApplied ? 'APPLIED' : 'APPLY'}
+                        </Button>
+                      </div>
+                    );
+                  })}
               </div>
-            </div>
+            </div >
+
 
             {/* 2. Tiered Offers (List) */}
             <div>
-              <h5 className="text-xs font-bold text-gray-500 uppercase mb-2">Milestone Rewards</h5>
-              <div className="space-y-2">
-                {coupons.filter(c => c.type === 'tiered').map((coupon, idx) => {
-                  const isLocked = totalPrice < (coupon.minOrderValue || 0);
-                  return (
-                    <div key={idx} className={`border rounded-lg p-3 flex justify-between items-center shadow-sm relative overflow-hidden transition-all ${isLocked ? 'bg-gray-100 border-gray-200 opacity-60' : 'bg-white border-blue-100'}`}>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className={`font-bold text-sm px-2 py-0.5 rounded ${isLocked ? 'bg-gray-200 text-gray-500' : 'bg-purple-100 text-purple-700'}`}>
-                            {coupon.code}
-                          </span>
-                          {isLocked && <span className="text-[10px] text-red-500 font-bold">Locked</span>}
-                        </div>
-                        <p className="text-xs text-gray-600 mt-1">{coupon.title} • {coupon.subtitle}</p>
-                      </div>
+              <h5 className="text-xs font-bold text-gray-500 uppercase mb-2">
+                Milestone Rewards
+              </h5>
 
-                      {isLocked ? (
-                        <span className="text-[10px] text-gray-400 font-medium">Add KSh {(coupon.minOrderValue || 0) - totalPrice}</span>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setSelectedCoupon(coupon);
-                            setShowCoupons(false);
-                          }}
-                          className={`${selectedCoupon?.id === coupon.id ? 'bg-green-100 text-green-700' : 'text-blue-600'} font-bold text-xs hover:bg-blue-50`}
-                        >
-                          {selectedCoupon?.id === coupon.id ? 'APPLIED' : 'APPLY'}
-                        </Button>
-                      )}
-                    </div>
-                  )
-                })}
+              <div className="space-y-2">
+                {coupons
+                  .filter((coupon) => coupon.type === "tiered")
+                  .map((coupon) => {
+                    const isLocked = totalPrice < (coupon.minOrderValue || 0);
+                    const isApplied = selectedCoupon?.code === coupon.code;
+
+                    return (
+                      <div
+                        key={coupon.code}
+                        className={`border rounded-lg p-3 flex justify-between items-center shadow-sm relative overflow-hidden transition-all ${isLocked
+                          ? "bg-gray-100 border-gray-200 opacity-60"
+                          : "bg-white border-blue-100"
+                          }`}
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`font-bold text-sm px-2 py-0.5 rounded ${isLocked
+                                ? "bg-gray-200 text-gray-500"
+                                : "bg-purple-100 text-purple-700"
+                                }`}
+                            >
+                              {coupon.code}
+                            </span>
+
+                            {isLocked && (
+                              <span className="text-[10px] text-red-500 font-bold">
+                                Locked
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-xs text-gray-600 mt-1">
+                            {coupon.title} • {coupon.subtitle}
+                          </p>
+                        </div>
+
+                        {isLocked ? (
+                          <span className="text-[10px] text-gray-400 font-medium">
+                            Add KSh {(coupon.minOrderValue || 0) - totalPrice}
+                          </span>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setSelectedCoupon(coupon);
+                              setShowCoupons(true);
+                              setCouponManuallyRemoved(false);
+                            }}
+                            className={`${isApplied
+                              ? "bg-green-100 text-green-700"
+                              : "text-blue-600"
+                              } font-bold text-xs hover:bg-blue-50`}
+                          >
+                            {isApplied ? "APPLIED" : "APPLY"}
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
               </div>
             </div>
 
-          </div>
-        )}
-      </div>
 
-      {/* --- AI COMBOS (Moved Here) --- */}
-      {/* AI Smart Combos - Only if enabled */}
-      {GENERATE_AI_COMBOS && aiCombos.length > 0 && (
-        <div className="px-4 py-2">
-          <div className="flex items-center gap-2 mb-3">
-            <Sparkles className="w-4 h-4 text-purple-600 fill-purple-100" />
-            <h3 className="font-bold text-gray-800 text-sm">
-              Smart Deals For You
-            </h3>
-          </div>
+            {/* --- AI COMBOS (Moved Here) --- */}
+            {/* AI Smart Combos - Only if enabled */}
+            {GENERATE_AI_COMBOS && aiCombos.length > 0 && (
+              <div className="px-4 py-2">
+                <div className="flex items-center gap-2 mb-3">
+                  <Sparkles className="w-4 h-4 text-purple-600 fill-purple-100" />
+                  <h3 className="font-bold text-gray-800 text-sm">
+                    Smart Deals For You
+                  </h3>
+                </div>
 
-          <div className="flex gap-4 overflow-x-auto hide-scrollbar pb-4 -mx-4 px-4 snap-x">
-            {aiCombos.map((combo) => (
-              <div key={combo.Item_ID} className="bg-white rounded-xl p-3 shadow-sm border border-gray-100 flex-shrink-0 w-64 snap-center">
-                <img src={getMenuItemImage(combo)} className="w-full h-32 object-cover rounded-lg mb-2" />
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h4 className="font-bold text-sm text-gray-900 line-clamp-1">{combo.Item_Name}</h4>
-                    <p className="text-xs text-gray-500">KSh {combo.Current_Price}</p>
-                  </div>
-                  <button onClick={() => handleAddRecommendation(combo)} className="bg-primary/5 text-primary text-xs font-bold px-3 py-1 rounded uppercase border border-primary/20 hover:bg-primary/10 transition-colors">ADD</button>
+                <div className="flex gap-4 overflow-x-auto hide-scrollbar pb-4 -mx-4 px-4 snap-x">
+                  {aiCombos.map((combo) => (
+                    <div key={combo.Item_ID} className="bg-white rounded-xl p-3 shadow-sm border border-gray-100 flex-shrink-0 w-64 snap-center">
+                      <img src={getMenuItemImage(combo)} className="w-full h-32 object-cover rounded-lg mb-2" />
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <h4 className="font-bold text-sm text-gray-900 line-clamp-1">{combo.Item_Name}</h4>
+                          <p className="text-xs text-gray-500">KSh {combo.Current_Price}</p>
+                        </div>
+                        <button onClick={() => handleAddRecommendation(combo)} className="bg-primary/5 text-primary text-xs font-bold px-3 py-1 rounded uppercase border border-primary/20 hover:bg-primary/10 transition-colors">ADD</button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Cooking Instructions */}
-      <div className="px-4 py-4">
-        <div className="bg-white rounded-[20px] overflow-hidden shadow-sm border border-[#EFEFEF]">
-          <div className="flex items-center gap-2 p-4 border-b border-[#F7F7F7]"
-            style={{ background: 'rgba(245,158,11,0.08)' }}>
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center"
-              style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.2)' }}>
-              <ChefHat className="w-4 h-4 text-[#F59E0B]" />
-            </div>
-            <h3 className="font-bold text-[#1C1C1C] text-sm">Cooking Instructions</h3>
-          </div>
-          <div className="p-4">
-            <Textarea
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              placeholder="e.g., Less spicy, No onions, Extra sauce..."
-              className="bg-[#F8F8F8] border-[#EFEFEF] rounded-xl resize-none text-sm p-3 placeholder:text-[#9E9E9E]"
-              rows={3}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Bill Details */}
-      <div className="px-4 py-4">
-        <div className="bg-white rounded-[20px] overflow-hidden shadow-sm border border-[#EFEFEF]">
-          <div className="flex items-center gap-2 p-4 border-b border-gray-50"
-            style={{ background: 'linear-gradient(135deg, #1A1A1A, #2C1A0E)' }}>
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center"
-              style={{ background: 'rgba(226,55,68,0.2)', border: '1px solid rgba(226,55,68,0.3)' }}>
-              <Receipt className="w-4 h-4 text-[#FF8B94]" />
-            </div>
-            <h3 className="font-bold text-white text-sm">Bill Details</h3>
-          </div>
-          <div className="p-4 space-y-3 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Item Total</span>
-              <span className="font-bold text-gray-800">KSh {totalPrice.toLocaleString()}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">GST & Taxes (5%)</span>
-              <span className="font-bold text-gray-800">KSh {taxes.toLocaleString()}</span>
-            </div>
-            {selectedCoupon && (
-              <div className="flex justify-between animate-fade-in text-green-600">
-                <span className="font-semibold">Coupon ({selectedCoupon.code})</span>
-                <span className="font-black">-KSh {discountValue.toLocaleString()}</span>
-              </div>
             )}
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Delivery Fee</span>
-              <span className="font-bold text-green-600">FREE</span>
-            </div>
-            <div className="mt-4 p-4 -mx-4 -mb-4 flex justify-between items-center"
-              style={{ background: 'linear-gradient(135deg, #1A1A1A, #2C1A0E)' }}>
-              <span className="font-extrabold text-white text-base">Grand Total</span>
-              <div className="text-right">
-                {selectedCoupon && <p className="text-[10px] text-white/40 line-through">KSh {grandTotal.toLocaleString()}</p>}
-                <p className="font-black text-xl text-[#FF8B94]">KSh {finalTotal.toLocaleString()}</p>
+
+            {/* Cooking Instructions */}
+            <div className="px-4 py-4">
+              <div className="bg-white rounded-[20px] overflow-hidden shadow-sm border border-[#EFEFEF]">
+                <div className="flex items-center gap-2 p-4 border-b border-[#F7F7F7]"
+                  style={{ background: 'rgba(245,158,11,0.08)' }}>
+                  <div className="w-8 h-8 rounded-lg flex items-center justify-center"
+                    style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.2)' }}>
+                    <ChefHat className="w-4 h-4 text-[#F59E0B]" />
+                  </div>
+                  <h3 className="font-bold text-[#1C1C1C] text-sm">Cooking Instructions</h3>
+                </div>
+                <div className="p-4">
+                  <Textarea
+                    value={instructions}
+                    onChange={(e) => setInstructions(e.target.value)}
+                    placeholder="e.g., Less spicy, No onions, Extra sauce..."
+                    className="bg-[#F8F8F8] border-[#EFEFEF] rounded-xl resize-none text-sm p-3 placeholder:text-[#9E9E9E]"
+                    rows={3}
+                  />
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      </div>
 
-      {/* Bottom Bar */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#EFEFEF] p-4 shadow-[0_-8px_32px_rgba(0,0,0,0.08)] z-50">
-        <div className="flex items-center justify-between mb-3.5">
-          <div>
-            <p className="text-[11px] text-[#9E9E9E] font-black uppercase tracking-widest">Total Amount</p>
-            <p className="text-[28px] font-black text-[#1C1C1C] leading-none">KSh {finalTotal.toLocaleString()}</p>
-          </div>
-          <p className="text-[11px] text-[#9E9E9E] font-bold">
-            Delivery to Table #{tableNumber}
-          </p>
-        </div>
+            {/* Bill Details */}
+            <div className="px-4 py-4">
+              <div className="bg-white rounded-[20px] overflow-hidden shadow-sm border border-[#EFEFEF]">
+                <div className="flex items-center gap-2 p-4 border-b border-gray-50"
+                  style={{ background: 'linear-gradient(135deg, #1A1A1A, #2C1A0E)' }}>
+                  <div className="w-8 h-8 rounded-lg flex items-center justify-center"
+                    style={{ background: 'rgba(226,55,68,0.2)', border: '1px solid rgba(226,55,68,0.3)' }}>
+                    <Receipt className="w-4 h-4 text-[#FF8B94]" />
+                  </div>
+                  <h3 className="font-bold text-white text-sm">Bill Details</h3>
+                </div>
+                <div className="p-4 space-y-3 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Item Total</span>
+                    <span className="font-bold text-gray-800">KSh {totalPrice.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">GST & Taxes (5%)</span>
+                    <span className="font-bold text-gray-800">KSh {taxes.toLocaleString()}</span>
+                  </div>
+                  {selectedCoupon && (
+                    <div className="flex justify-between animate-fade-in text-green-600">
+                      <span className="font-semibold">Coupon ({selectedCoupon.code})</span>
+                      <span className="font-black">-KSh {discountValue.toLocaleString()}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Delivery Fee</span>
+                    <span className="font-bold text-green-600">FREE</span>
+                  </div>
+                  <div className="mt-4 p-4 -mx-4 -mb-4 flex justify-between items-center"
+                    style={{ background: 'linear-gradient(135deg, #1A1A1A, #2C1A0E)' }}>
+                    <span className="font-extrabold text-white text-base">Grand Total</span>
+                    <div className="text-right">
+                      {selectedCoupon && <p className="text-[10px] text-white/40 line-through">KSh {grandTotal.toLocaleString()}</p>}
+                      <p className="font-black text-xl text-[#FF8B94]">KSh {finalTotal.toLocaleString()}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
 
-        <Button
-          onClick={handleProceedToPayment}
-          className="w-full h-14 text-sm font-black text-white rounded-[16px] shadow-lg shadow-red-500/30 flex items-center justify-center gap-2"
-          style={{ background: 'linear-gradient(135deg, #E23744 0%, #C0303C 100%)', boxShadow: '0 8px 24px rgba(226,55,68,0.35)' }}
-        >
-          <CreditCard className="w-5 h-5" />
-          Proceed to Payment
-          <ChevronRight className="w-4 h-4" />
-        </Button>
+            {/* Bottom Bar */}
+            <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#EFEFEF] p-4 shadow-[0_-8px_32px_rgba(0,0,0,0.08)] z-50">
+              <div className="flex items-center justify-between mb-3.5">
+                <div>
+                  <p className="text-[11px] text-[#9E9E9E] font-black uppercase tracking-widest">Total Amount</p>
+                  <p className="text-[28px] font-black text-[#1C1C1C] leading-none">KSh {finalTotal.toLocaleString()}</p>
+                </div>
+                <p className="text-[11px] text-[#9E9E9E] font-bold">
+                  Delivery to Table #{tableNumber}
+                </p>
+              </div>
+
+              <Button
+                onClick={handleProceedToPayment}
+                className="w-full h-14 text-sm font-black text-white rounded-[16px] shadow-lg shadow-red-500/30 flex items-center justify-center gap-2"
+                style={{ background: 'linear-gradient(135deg, #E23744 0%, #C0303C 100%)', boxShadow: '0 8px 24px rgba(226,55,68,0.35)' }}
+              >
+                <CreditCard className="w-5 h-5" />
+                Proceed to Payment
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+        )
+        }
       </div>
-    </div >
+    </div>
   );
 }
