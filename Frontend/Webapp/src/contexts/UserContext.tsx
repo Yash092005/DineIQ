@@ -26,13 +26,22 @@ interface UserContextType {
   guestName: string;
   phoneNumber: string;
   isLoggedIn: boolean;
+  authToken: string | null;
   isVegMode: boolean;
   profile: UserProfile;
   user: UserProfile;
   orders: Order[];
   fullMenu: MenuItem[];
   setFullMenu: (menu: MenuItem[]) => void;
-  login: (tableNumber: string, guestCount: number, guestName?: string, phone?: string, email?: string, id?: string) => void;
+  login: (
+    tableNumber: string,
+    guestCount: number,
+    guestName?: string,
+    phone?: string,
+    email?: string,
+    id?: string,
+    token?: string
+  ) => void;
   logout: () => void;
   refreshOrders: () => Promise<void>;
   toggleVegMode: () => void;
@@ -86,6 +95,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [guestName, setGuestName] = useState("Guest");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [authToken, setAuthToken] = useState<string | null>(() => {
+    return localStorage.getItem("dineiq_access_token");
+  });
   const [isVegMode, setIsVegMode] = useState(false);
   const [profile, setProfile] = useState<UserProfile>(() => {
     const saved = localStorage.getItem("dineiq_user");
@@ -164,9 +176,24 @@ export function UserProvider({ children }: { children: ReactNode }) {
     await fetchOrders();
   };
 
-  const login = (table: string, count: number, name?: string, phone?: string, email: string = "", id: string = "") => {
+  const login = (
+    table: string,
+    count: number,
+    name?: string,
+    phone?: string,
+    email: string = "",
+    id: string = "",
+    token?: string
+  ) => {
     setTableNumber(table);
     setGuestCount(count);
+    if (token) {
+      localStorage.setItem("dineiq_access_token", token);
+      setAuthToken(token);
+    } else {
+      localStorage.removeItem("dineiq_access_token");
+      setAuthToken(null);
+    }
     const newProfile = {
       id: id,
       name: name || "Guest",
@@ -189,6 +216,8 @@ export function UserProvider({ children }: { children: ReactNode }) {
       dateOfBirth: "",
     });
     setIsLoggedIn(false);
+    localStorage.removeItem("dineiq_access_token");
+    setAuthToken(null);
     localStorage.removeItem("dineiq_user");
   };
 
@@ -226,6 +255,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         guestName,
         phoneNumber,
         isLoggedIn,
+        authToken,
         isVegMode,
         profile,
         user: profile,

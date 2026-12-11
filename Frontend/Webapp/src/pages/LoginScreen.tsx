@@ -8,15 +8,15 @@ import { Html5Qrcode } from "html5-qrcode";
 
 // -- Design tokens --------------------------------------------------------------
 const Z = {
-  red:      "#E23744",
+  red: "#E23744",
   redLight: "#FFF0F1",
-  bg:       "#FFFFFF",
-  surface:  "#F8F8F8",
-  border:   "#E8E8E8",
-  text:     "#1C1C1C",
-  sub:      "#686B78",
-  muted:    "#93959F",
-  green:    "#3D9B6E",
+  bg: "#FFFFFF",
+  surface: "#F8F8F8",
+  border: "#E8E8E8",
+  text: "#1C1C1C",
+  sub: "#686B78",
+  muted: "#93959F",
+  green: "#3D9B6E",
 };
 
 // -- Extract table number from any QR payload -----------------------------------
@@ -29,7 +29,7 @@ function extractTable(raw: string): number | null {
     const url = new URL(s);
     const t = url.searchParams.get("table");
     if (t && /^\d+$/.test(t)) return parseInt(t, 10);
-  } catch (_) {}
+  } catch (_) { }
   const m = s.match(/\btable[=\s:/]*(\d+)/i);
   if (m) return parseInt(m[1], 10);
   return null;
@@ -70,9 +70,9 @@ function ScanFrame({ success }: { success: boolean }) {
 
   return (
     <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-      <div style={corner("Top",    "Left")}  />
-      <div style={corner("Top",    "Right")} />
-      <div style={corner("Bottom", "Left")}  />
+      <div style={corner("Top", "Left")} />
+      <div style={corner("Top", "Right")} />
+      <div style={corner("Bottom", "Left")} />
       <div style={corner("Bottom", "Right")} />
       {!success && (
         <motion.div
@@ -96,14 +96,14 @@ function ScanFrame({ success }: { success: boolean }) {
 function QRStep({ onTableConfirmed }: { onTableConfirmed: (n: number) => void }) {
   const [scanStatus, setScanStatus] = useState<"idle" | "ready" | "scanning" | "success" | "error">("idle");
   const [tableFound, setTableFound] = useState<number | null>(null);
-  const [errorMsg,   setErrorMsg]   = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
   const [showManual, setShowManual] = useState(false);
-  const [manualVal,  setManualVal]  = useState("");
+  const [manualVal, setManualVal] = useState("");
   const scannerRef = useRef<Html5Qrcode | null>(null);
 
   // Cleanup only — no auto-start
   useEffect(() => {
-    return () => { scannerRef.current?.stop().catch(() => {}); };
+    return () => { scannerRef.current?.stop().catch(() => { }); };
   }, []);
 
   const startCamera = () => {
@@ -116,7 +116,7 @@ function QRStep({ onTableConfirmed }: { onTableConfirmed: (n: number) => void })
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 220, height: 220 } },
         (decoded) => handleScan(decoded),
-        () => {}
+        () => { }
       )
       .then(() => setScanStatus("scanning"))
       .catch((err: any) => {
@@ -138,7 +138,7 @@ function QRStep({ onTableConfirmed }: { onTableConfirmed: (n: number) => void })
       setErrorMsg("No table number found in QR code.");
       return;
     }
-    await scannerRef.current?.stop().catch(() => {});
+    await scannerRef.current?.stop().catch(() => { });
     setTableFound(n);
     setScanStatus("success");
     setTimeout(() => onTableConfirmed(n), 1400);
@@ -204,8 +204,8 @@ function QRStep({ onTableConfirmed }: { onTableConfirmed: (n: number) => void })
             >
               <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
                 stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-                <circle cx="12" cy="13" r="4"/>
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
               </svg>
             </motion.div>
             <span style={{ color: "#fff", fontSize: 13, fontWeight: 700 }}>
@@ -224,7 +224,7 @@ function QRStep({ onTableConfirmed }: { onTableConfirmed: (n: number) => void })
             <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke={Z.red}
               strokeWidth="2.5" strokeLinecap="round"
               style={{ animation: "spin 0.8s linear infinite" }}>
-              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
             </svg>
           </div>
         )}
@@ -296,8 +296,10 @@ function QRStep({ onTableConfirmed }: { onTableConfirmed: (n: number) => void })
           initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
           style={{ width: "100%" }}
         >
-          <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600,
-                      color: Z.sub, textAlign: "center" }}>
+          <p style={{
+            margin: "0 0 8px", fontSize: 13, fontWeight: 600,
+            color: Z.sub, textAlign: "center"
+          }}>
             Enter table number
           </p>
           <div style={{ display: "flex", gap: 10 }}>
@@ -359,14 +361,14 @@ function QRStep({ onTableConfirmed }: { onTableConfirmed: (n: number) => void })
 
 function TabBar({ active, onChange }: { active: string; onChange: (t: string) => void }) {
   return (
-    <div style={{ display:"flex", background:Z.surface, borderRadius:14, padding:5, marginBottom:24, border:`1px solid ${Z.border}` }}>
-      {["login","register"].map(tab => (
+    <div style={{ display: "flex", background: Z.surface, borderRadius: 14, padding: 5, marginBottom: 24, border: `1px solid ${Z.border}` }}>
+      {["login", "register"].map(tab => (
         <button key={tab} onClick={() => onChange(tab)} style={{
-          flex:1, padding:"11px 0", borderRadius:10, border:"none", cursor:"pointer",
-          fontSize:14, fontWeight:700, fontFamily:"inherit", transition:"all 0.2s",
-          background: active===tab ? Z.bg : "transparent",
-          color:      active===tab ? Z.text : Z.muted,
-          boxShadow:  active===tab ? "0 2px 8px rgba(0,0,0,0.08)" : "none",
+          flex: 1, padding: "11px 0", borderRadius: 10, border: "none", cursor: "pointer",
+          fontSize: 14, fontWeight: 700, fontFamily: "inherit", transition: "all 0.2s",
+          background: active === tab ? Z.bg : "transparent",
+          color: active === tab ? Z.text : Z.muted,
+          boxShadow: active === tab ? "0 2px 8px rgba(0,0,0,0.08)" : "none",
         }}>
           {tab === "login" ? "Log in" : "Sign up"}
         </button>
@@ -377,16 +379,16 @@ function TabBar({ active, onChange }: { active: string; onChange: (t: string) =>
 
 function MethodToggle({ active, onChange }: { active: string; onChange: (m: string) => void }) {
   return (
-    <div style={{ display:"flex", gap:20, borderBottom:`1.5px solid ${Z.border}`, marginBottom:20 }}>
-      {["phone","email"].map(m => (
+    <div style={{ display: "flex", gap: 20, borderBottom: `1.5px solid ${Z.border}`, marginBottom: 20 }}>
+      {["phone", "email"].map(m => (
         <button key={m} onClick={() => onChange(m)} style={{
-          background:"none", border:"none", cursor:"pointer", fontFamily:"inherit",
-          fontSize:14, fontWeight:700, padding:"0 2px 10px", marginBottom:-1.5,
-          color:       active===m ? Z.red : Z.muted,
-          borderBottom:`2.5px solid ${active===m ? Z.red : "transparent"}`,
-          transition:"all 0.18s",
+          background: "none", border: "none", cursor: "pointer", fontFamily: "inherit",
+          fontSize: 14, fontWeight: 700, padding: "0 2px 10px", marginBottom: -1.5,
+          color: active === m ? Z.red : Z.muted,
+          borderBottom: `2.5px solid ${active === m ? Z.red : "transparent"}`,
+          transition: "all 0.18s",
         }}>
-          {m.charAt(0).toUpperCase()+m.slice(1)}
+          {m.charAt(0).toUpperCase() + m.slice(1)}
         </button>
       ))}
     </div>
@@ -398,43 +400,49 @@ function SInput({ label, icon, prefix, suffix, ...props }: any) {
   return (
     <div>
       {label && (
-        <label style={{ display:"block", fontSize:11, fontWeight:700, color:Z.sub,
-                        marginBottom:6, textTransform:"uppercase", letterSpacing:"0.07em" }}>
+        <label style={{
+          display: "block", fontSize: 11, fontWeight: 700, color: Z.sub,
+          marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.07em"
+        }}>
           {label}
         </label>
       )}
       <div
         style={{
-          display:"flex", alignItems:"center", height:52, borderRadius:12, overflow:"hidden",
-          border:`1.5px solid ${focused ? Z.red : Z.border}`,
+          display: "flex", alignItems: "center", height: 52, borderRadius: 12, overflow: "hidden",
+          border: `1.5px solid ${focused ? Z.red : Z.border}`,
           background: focused ? Z.bg : Z.surface,
           boxShadow: focused ? `0 0 0 3px rgba(226,55,68,0.08)` : "none",
-          transition:"all 0.2s",
+          transition: "all 0.2s",
         }}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       >
         {prefix && (
-          <div style={{ padding:"0 12px 0 14px", borderRight:`1.5px solid ${Z.border}`,
-                        height:"100%", display:"flex", alignItems:"center", flexShrink:0 }}>
+          <div style={{
+            padding: "0 12px 0 14px", borderRight: `1.5px solid ${Z.border}`,
+            height: "100%", display: "flex", alignItems: "center", flexShrink: 0
+          }}>
             {prefix}
           </div>
         )}
         {icon && (
-          <div style={{ paddingLeft:14, paddingRight:6, color:Z.muted, display:"flex",
-                        alignItems:"center", flexShrink:0 }}>
+          <div style={{
+            paddingLeft: 14, paddingRight: 6, color: Z.muted, display: "flex",
+            alignItems: "center", flexShrink: 0
+          }}>
             {icon}
           </div>
         )}
         <input
           {...props}
           style={{
-            flex:1, border:"none", outline:"none", background:"transparent",
-            padding:"0 14px", fontSize:15, color:Z.text,
-            fontFamily:"inherit", height:"100%", width:0,
+            flex: 1, border: "none", outline: "none", background: "transparent",
+            padding: "0 14px", fontSize: 15, color: Z.text,
+            fontFamily: "inherit", height: "100%", width: 0,
           }}
         />
         {suffix && (
-          <div style={{ paddingRight:12, display:"flex", alignItems:"center", flexShrink:0 }}>
+          <div style={{ paddingRight: 12, display: "flex", alignItems: "center", flexShrink: 0 }}>
             {suffix}
           </div>
         )}
@@ -445,10 +453,12 @@ function SInput({ label, icon, prefix, suffix, ...props }: any) {
 
 function GreenTick() {
   return (
-    <motion.div initial={{ scale:0 }} animate={{ scale:1 }} exit={{ scale:0 }}
-      style={{ width:22, height:22, borderRadius:"50%", background:Z.green,
-               display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <span style={{ fontSize:11, color:"#fff", fontWeight:900 }}>✓</span>
+    <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }}
+      style={{
+        width: 22, height: 22, borderRadius: "50%", background: Z.green,
+        display: "flex", alignItems: "center", justifyContent: "center"
+      }}>
+      <span style={{ fontSize: 11, color: "#fff", fontWeight: 900 }}>✓</span>
     </motion.div>
   );
 }
@@ -456,23 +466,23 @@ function GreenTick() {
 function RedButton({ children, onClick, disabled, loading }: any) {
   return (
     <motion.button
-      whileTap={{ scale: disabled||loading ? 1 : 0.98 }}
-      onClick={disabled||loading ? undefined : onClick}
+      whileTap={{ scale: disabled || loading ? 1 : 0.98 }}
+      onClick={disabled || loading ? undefined : onClick}
       style={{
-        width:"100%", height:52, borderRadius:12, border:"none",
-        cursor: disabled||loading ? "not-allowed" : "pointer",
+        width: "100%", height: 52, borderRadius: 12, border: "none",
+        cursor: disabled || loading ? "not-allowed" : "pointer",
         background: disabled ? "#f5b8bc" : Z.red,
-        color:"#fff", fontSize:15, fontWeight:800, fontFamily:"inherit",
-        display:"flex", alignItems:"center", justifyContent:"center", gap:8,
+        color: "#fff", fontSize: 15, fontWeight: 800, fontFamily: "inherit",
+        display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
         boxShadow: !disabled ? "0 6px 20px rgba(226,55,68,0.3)" : "none",
-        transition:"all 0.2s",
+        transition: "all 0.2s",
       }}
     >
       {loading ? (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff"
           strokeWidth="2.5" strokeLinecap="round"
-          style={{ animation:"spin 0.8s linear infinite" }}>
-          <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+          style={{ animation: "spin 0.8s linear infinite" }}>
+          <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
         </svg>
       ) : children}
     </motion.button>
@@ -483,14 +493,14 @@ function GhostButton({ children, onClick }: any) {
   const [hov, setHov] = useState(false);
   return (
     <motion.button
-      whileTap={{ scale:0.98 }} onClick={onClick}
-      onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)}
+      whileTap={{ scale: 0.98 }} onClick={onClick}
+      onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
       style={{
-        width:"100%", height:50, borderRadius:12, cursor:"pointer", fontFamily:"inherit",
-        border:`1.5px solid ${Z.border}`, background: hov ? Z.surface : Z.bg,
-        fontSize:14, fontWeight:600, color: hov ? Z.text : Z.sub,
-        display:"flex", alignItems:"center", justifyContent:"center", gap:8,
-        transition:"all 0.18s",
+        width: "100%", height: 50, borderRadius: 12, cursor: "pointer", fontFamily: "inherit",
+        border: `1.5px solid ${Z.border}`, background: hov ? Z.surface : Z.bg,
+        fontSize: 14, fontWeight: 600, color: hov ? Z.text : Z.sub,
+        display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+        transition: "all 0.18s",
       }}
     >
       {children}
@@ -504,7 +514,7 @@ function OtpStep({
   email: string; title: string; subtitle: string; editLabel: string;
   onEdit: () => void; onVerify: (otp: string) => void; isLoading: boolean;
 }) {
-  const [digits, setDigits] = useState(["","","","","",""]);
+  const [digits, setDigits] = useState(["", "", "", "", "", ""]);
   const refs = Array.from({ length: 6 }, () => useRef<HTMLInputElement>(null));
   const [resend, startResend] = useCountdown();
   useEffect(() => { startResend(30); }, []);
@@ -512,52 +522,52 @@ function OtpStep({
   const filled = digits.join("");
 
   const handleChange = (i: number, val: string) => {
-    const v = val.replace(/\D/g,"").slice(-1);
+    const v = val.replace(/\D/g, "").slice(-1);
     const next = [...digits]; next[i] = v; setDigits(next);
-    if (v && i < 5) setTimeout(() => refs[i+1]?.current?.focus(), 0);
+    if (v && i < 5) setTimeout(() => refs[i + 1]?.current?.focus(), 0);
   };
   const handleKeyDown = (i: number, e: React.KeyboardEvent) => {
     if (e.key === "Backspace" && !digits[i] && i > 0)
-      setTimeout(() => refs[i-1]?.current?.focus(), 0);
+      setTimeout(() => refs[i - 1]?.current?.focus(), 0);
   };
 
   return (
-    <motion.div key="otp" initial={{ opacity:0, x:20 }} animate={{ opacity:1, x:0 }}
-      exit={{ opacity:0, x:-20 }} transition={{ duration:0.28 }}>
+    <motion.div key="otp" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.28 }}>
       <button onClick={onEdit} style={{
-        display:"flex", alignItems:"center", gap:6, background:"none", border:"none",
-        cursor:"pointer", color:Z.text, fontSize:14, fontWeight:700,
-        fontFamily:"inherit", padding:"0 0 16px", marginTop:4,
+        display: "flex", alignItems: "center", gap: 6, background: "none", border: "none",
+        cursor: "pointer", color: Z.text, fontSize: 14, fontWeight: 700,
+        fontFamily: "inherit", padding: "0 0 16px", marginTop: 4,
       }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="2.5" strokeLinecap="round">
-          <path d="M19 12H5M12 5l-7 7 7 7"/>
+          <path d="M19 12H5M12 5l-7 7 7 7" />
         </svg>
         {editLabel}
       </button>
 
-      <h2 style={{ margin:"0 0 4px", fontSize:22, fontWeight:800, color:Z.text }}>{title}</h2>
-      <p style={{ margin:"0 0 6px", fontSize:14, color:Z.sub }}>{subtitle}</p>
-      <p style={{ margin:"0 0 24px", fontSize:13, color:Z.muted }}>
-        Sent to <strong style={{ color:Z.text }}>{email}</strong>
+      <h2 style={{ margin: "0 0 4px", fontSize: 22, fontWeight: 800, color: Z.text }}>{title}</h2>
+      <p style={{ margin: "0 0 6px", fontSize: 14, color: Z.sub }}>{subtitle}</p>
+      <p style={{ margin: "0 0 24px", fontSize: 13, color: Z.muted }}>
+        Sent to <strong style={{ color: Z.text }}>{email}</strong>
       </p>
 
-      <div style={{ display:"flex", gap:8, marginBottom:24 }}>
-        {[0,1,2,3,4,5].map(i => {
+      <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
+        {[0, 1, 2, 3, 4, 5].map(i => {
           const [focused, setFocused] = useState(false);
           return (
             <input key={i} ref={refs[i]}
               type="text" inputMode="numeric" maxLength={1}
-              value={digits[i]} autoFocus={i===0}
+              value={digits[i]} autoFocus={i === 0}
               onChange={e => handleChange(i, e.target.value)}
               onKeyDown={e => handleKeyDown(i, e)}
               onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
               style={{
-                width:"calc(25% - 6px)", maxWidth:56, height:60, borderRadius:12,
-                textAlign:"center", fontSize:24, fontWeight:800, outline:"none",
-                border:`2px solid ${digits[i] ? Z.red : focused ? Z.red : Z.border}`,
+                width: "calc(25% - 6px)", maxWidth: 56, height: 60, borderRadius: 12,
+                textAlign: "center", fontSize: 24, fontWeight: 800, outline: "none",
+                border: `2px solid ${digits[i] ? Z.red : focused ? Z.red : Z.border}`,
                 background: digits[i] ? Z.redLight : Z.surface,
-                color:Z.text, transition:"all 0.15s", fontFamily:"inherit",
+                color: Z.text, transition: "all 0.15s", fontFamily: "inherit",
                 boxShadow: digits[i] ? `0 2px 10px rgba(226,55,68,0.18)` : "none",
               }}
             />
@@ -565,15 +575,15 @@ function OtpStep({
         })}
       </div>
 
-      <div style={{ marginBottom:22 }}>
+      <div style={{ marginBottom: 22 }}>
         {resend > 0
-          ? <p style={{ margin:0, fontSize:13, color:Z.muted }}>
-              Resend OTP in <strong style={{ color:Z.text }}>{resend}s</strong>
-            </p>
+          ? <p style={{ margin: 0, fontSize: 13, color: Z.muted }}>
+            Resend OTP in <strong style={{ color: Z.text }}>{resend}s</strong>
+          </p>
           : <button onClick={() => startResend(30)} style={{
-              background:"none", border:"none", cursor:"pointer",
-              color:Z.red, fontSize:13, fontWeight:700, fontFamily:"inherit", padding:0,
-            }}>Resend OTP</button>
+            background: "none", border: "none", cursor: "pointer",
+            color: Z.red, fontSize: 13, fontWeight: 700, fontFamily: "inherit", padding: 0,
+          }}>Resend OTP</button>
         }
       </div>
 
@@ -581,10 +591,12 @@ function OtpStep({
         Verify & Continue →
       </RedButton>
 
-      <div style={{ display:"flex", alignItems:"flex-start", gap:8, marginTop:16,
-                    padding:"12px 14px", borderRadius:10, background:Z.surface }}>
-        <span style={{ fontSize:16, flexShrink:0 }}>🔒</span>
-        <span style={{ fontSize:12, color:Z.sub, lineHeight:1.55 }}>
+      <div style={{
+        display: "flex", alignItems: "flex-start", gap: 8, marginTop: 16,
+        padding: "12px 14px", borderRadius: 10, background: Z.surface
+      }}>
+        <span style={{ fontSize: 16, flexShrink: 0 }}>🔒</span>
+        <span style={{ fontSize: 12, color: Z.sub, lineHeight: 1.55 }}>
           Your details are safe. We never share them with anyone.
         </span>
       </div>
@@ -594,10 +606,10 @@ function OtpStep({
 
 function Divider({ text }: { text: string }) {
   return (
-    <div style={{ display:"flex", alignItems:"center", gap:12, margin:"20px 0 14px" }}>
-      <div style={{ flex:1, height:1, background:Z.border }} />
-      <span style={{ fontSize:12, color:Z.muted }}>{text}</span>
-      <div style={{ flex:1, height:1, background:Z.border }} />
+    <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "20px 0 14px" }}>
+      <div style={{ flex: 1, height: 1, background: Z.border }} />
+      <span style={{ fontSize: 12, color: Z.muted }}>{text}</span>
+      <div style={{ flex: 1, height: 1, background: Z.border }} />
     </div>
   );
 }
@@ -822,12 +834,14 @@ function TableBadge({ tableNum, onRescan }: { tableNum: number; onRescan: () => 
         }}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
             stroke="#fff" strokeWidth="2.5" strokeLinecap="round">
-            <path d="M3 6h18M3 6v14M21 6v14M8 6V4h8v2M8 20v-6h8v6"/>
+            <path d="M3 6h18M3 6v14M21 6v14M8 6V4h8v2M8 20v-6h8v6" />
           </svg>
         </div>
         <div>
-          <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: Z.green,
-                      textTransform: "uppercase", letterSpacing: "0.06em" }}>
+          <p style={{
+            margin: 0, fontSize: 11, fontWeight: 700, color: Z.green,
+            textTransform: "uppercase", letterSpacing: "0.06em"
+          }}>
             Confirmed
           </p>
           <p style={{ margin: 0, fontSize: 15, fontWeight: 900, color: Z.text }}>
@@ -853,7 +867,7 @@ export default function LoginScreen() {
   const navigate = useNavigate();
   const { login } = useUser();
 
-  const [phase,       setPhase]       = useState<"scan" | "auth">("scan");
+  const [phase, setPhase] = useState<"scan" | "auth">("scan");
   const [tableNumber, setTableNumber] = useState<number | null>(null);
 
   // Skip scan if table already known via URL param or localStorage
@@ -884,19 +898,19 @@ export default function LoginScreen() {
   };
 
   // -- Auth state -------------------------------------------------------------
-  const [tab,         setTab]         = useState<"login" | "register">("login");
+  const [tab, setTab] = useState<"login" | "register">("login");
   const [loginMethod, setLoginMethod] = useState<"phone" | "email">("phone");
-  const [step,        setStep]        = useState<1 | 2>(1);
-  const [isLoading,   setIsLoading]   = useState(false);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [isLoading, setIsLoading] = useState(false);
 
   // T&C modal state
-  const [termsOpen,   setTermsOpen]   = useState(false);
-  const [termsTab,    setTermsTab]    = useState<"terms" | "privacy">("terms");
+  const [termsOpen, setTermsOpen] = useState(false);
+  const [termsTab, setTermsTab] = useState<"terms" | "privacy">("terms");
   const [agreedTerms, setAgreedTerms] = useState(false);
 
   const [mobile, setMobile] = useState("");
-  const [name,   setName]   = useState("");
-  const [email,  setEmail]  = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
 
   const resetToTab = (t: "login" | "register") => {
     setTab(t); setStep(1);
@@ -905,11 +919,11 @@ export default function LoginScreen() {
     setAgreedTerms(false);
   };
 
-  const openTerms   = () => { setTermsTab("terms");   setTermsOpen(true); };
+  const openTerms = () => { setTermsTab("terms"); setTermsOpen(true); };
   const openPrivacy = () => { setTermsTab("privacy"); setTermsOpen(true); };
 
-  const phoneValid    = mobile.length === 10;
-  const emailValid    = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const phoneValid = mobile.length === 10;
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   const registerReady = name.trim().length >= 2 && emailValid && phoneValid && agreedTerms;
 
   // -- API handlers -----------------------------------------------------------
@@ -930,21 +944,13 @@ export default function LoginScreen() {
       if (!res.ok) throw new Error(`Server error: ${res.status}`);
       const data = await res.json();
 
-      if (data.status === "exists") {
-        if (loginMethod === "phone") {
-          toast.success(`Welcome back, ${data.name}!`);
-          login(String(getTable()), 1, data.name, data.mobile, data.email, data.id);
-          navigate("/home");
-        } else {
-          toast.success("OTP sent to your email.");
-          setStep(2);
-        }
-      } else if (data.status === "not_verified") {
-        toast.error(data.message || "Account not verified. Please sign up first.");
-        resetToTab("register");
+      if (data.status === "otp_sent") {
+        toast.success(
+          "If the account exists, an OTP has been sent to the registered email."
+        );
+        setStep(2);
       } else {
-        toast.error("Account not found. Please create an account.");
-        resetToTab("register");
+        toast.error(data.message || "Unable to process login.");
       }
     } catch (err: any) {
       toast.error(
@@ -960,14 +966,26 @@ export default function LoginScreen() {
     try {
       const res = await fetch(`${API_BASE_URL}/auth/verify-otp`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, otp }),
+        body: JSON.stringify({
+          method: loginMethod,
+          value: loginMethod === "phone" ? mobile : email,
+          otp,
+        }),
       });
       if (!res.ok) throw new Error(`Server error: ${res.status}`);
       const data = await res.json();
       if (data.status === "ok") {
         toast.success("Login successful!");
         const finalTable = data.table_number || getTable();
-        login(String(finalTable), 1, data.name, data.mobile, data.email, data.id);
+        login(
+          String(finalTable),
+          1,
+          data.name,
+          data.mobile,
+          data.email,
+          data.id,
+          data.access_token
+        );
         navigate("/home");
       } else if (data.status === "expired") {
         toast.error("OTP expired. Please request a new one.");
@@ -981,8 +999,8 @@ export default function LoginScreen() {
   const handleRegisterSendOtp = async () => {
     if (!registerReady) {
       if (name.trim().length < 2) { toast.error("Please enter your full name"); return; }
-      if (!emailValid)             { toast.error("Please enter a valid email"); return; }
-      if (!phoneValid)             { toast.error("Please enter a valid 10-digit mobile"); return; }
+      if (!emailValid) { toast.error("Please enter a valid email"); return; }
+      if (!phoneValid) { toast.error("Please enter a valid 10-digit mobile"); return; }
     }
     setIsLoading(true);
     try {
@@ -1014,7 +1032,15 @@ export default function LoginScreen() {
       const data = await res.json();
       if (data.status === "ok") {
         toast.success("Account created successfully!");
-        login(String(getTable()), 1, name, mobile, email, data.id);
+        login(
+          String(getTable()),
+          1,
+          name,
+          mobile,
+          email,
+          data.id,
+          data.access_token
+        );
         navigate("/preferences", { state: { email, name, mobile } });
       } else if (data.status === "expired") {
         toast.error("OTP expired. Please go back and resend.");
@@ -1034,9 +1060,9 @@ export default function LoginScreen() {
   };
 
   const slide = {
-    enter:  { opacity: 0, x: 20  },
-    center: { opacity: 1, x: 0   },
-    exit:   { opacity: 0, x: -20 },
+    enter: { opacity: 0, x: 20 },
+    center: { opacity: 1, x: 0 },
+    exit: { opacity: 0, x: -20 },
   };
 
   // -- Render -----------------------------------------------------------------
@@ -1144,8 +1170,8 @@ export default function LoginScreen() {
                           icon={
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
                               stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                              <rect x="2" y="4" width="20" height="16" rx="2"/>
-                              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                              <rect x="2" y="4" width="20" height="16" rx="2" />
+                              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
                             </svg>
                           }
                           suffix={<AnimatePresence>{emailValid && <GreenTick />}</AnimatePresence>}
@@ -1178,10 +1204,15 @@ export default function LoginScreen() {
 
                   {/* LOGIN step 2 — OTP */}
                   {tab === "login" && step === 2 && (
-                    <OtpStep key="login-otp" email={email}
-                      title="Enter Login OTP" subtitle="6-digit code sent to"
-                      editLabel="← Change email" onEdit={() => setStep(1)}
-                      onVerify={handleLoginOTPVerify} isLoading={isLoading}
+                    <OtpStep
+                      key="login-otp"
+                      email={loginMethod === "phone" ? "your registered email" : email}
+                      title="Enter Login OTP"
+                      subtitle="6-digit code sent to"
+                      editLabel={loginMethod === "phone" ? "← Change phone number" : "← Change email"}
+                      onEdit={() => setStep(1)}
+                      onVerify={handleLoginOTPVerify}
+                      isLoading={isLoading}
                     />
                   )}
 
@@ -1204,8 +1235,8 @@ export default function LoginScreen() {
                           icon={
                             <svg width="17" height="17" viewBox="0 0 24 24" fill="none"
                               stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                              <circle cx="12" cy="8" r="4"/>
-                              <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/>
+                              <circle cx="12" cy="8" r="4" />
+                              <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
                             </svg>
                           }
                         />
@@ -1216,8 +1247,8 @@ export default function LoginScreen() {
                           icon={
                             <svg width="17" height="17" viewBox="0 0 24 24" fill="none"
                               stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                              <rect x="2" y="4" width="20" height="16" rx="2"/>
-                              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                              <rect x="2" y="4" width="20" height="16" rx="2" />
+                              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
                             </svg>
                           }
                           suffix={<AnimatePresence>{emailValid && <GreenTick />}</AnimatePresence>}

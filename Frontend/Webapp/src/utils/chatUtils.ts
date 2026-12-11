@@ -90,7 +90,10 @@ export function createSessionObject(
 /* -----------------------------------------------------------
    SAVE CHAT → backend (not Apps Script)
 ----------------------------------------------------------- */
-export async function saveChatToBackend(sessionObject: ChatSession): Promise<any> {
+export async function saveChatToBackend(
+  sessionObject: ChatSession,
+  authToken?: string | null
+): Promise<any> {
   console.log("📤 Sending session to backend:", sessionObject);
 
   try {
@@ -98,7 +101,10 @@ export async function saveChatToBackend(sessionObject: ChatSession): Promise<any
 
     const response = await fetch(API_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
       body: JSON.stringify(sessionObject),
     });
 

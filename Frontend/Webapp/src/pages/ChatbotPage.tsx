@@ -16,7 +16,7 @@ import { MessageSquare } from "lucide-react";
 
 const ChatbotPage = () => {
   const navigate = useNavigate();
-  const { isLoggedIn, guestName, phoneNumber, profile } = useUser();
+  const { isLoggedIn, guestName, phoneNumber, profile, authToken } = useUser();
   const { toast } = useToast();
 
   const [messages, setMessages] = useState<ChatMessageType[]>([]);
@@ -203,7 +203,7 @@ const ChatbotPage = () => {
         sessionStartTime
       );
 
-      const result = await saveChatToBackend(session);
+      const result = await saveChatToBackend(session, authToken);
 
       if (result.status === "success") {
         setCurrentSession(session);

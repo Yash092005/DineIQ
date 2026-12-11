@@ -503,13 +503,19 @@ def generate_next_chat_id():
 @chatbot_router.post("/save-chat")
 async def save_chat(
     session: ChatSession,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict | None = Depends(get_optional_user),
 ):
     """
     Receives chat session and saves it only if
     customer exists in Customer_Auth sheet and caller owns the session.
     """
     print("\n🔥 /save-chat endpoint HIT")
+    if current_user is None:
+        print("Guest Chat: No authenticated user. Chat NOT saved.")
+        return {
+            "status": "ignored",
+            "message": "Guest chat not saved."
+        }
     role = str(current_user.get("role", "")).lower()
     if role not in STAFF_ROLES:
         if session.clientEmail:

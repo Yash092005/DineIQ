@@ -142,8 +142,10 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
             self.assertNotIn("mobile", body)
             self.assertNotIn("access_token", body)
 
-        self.assertEqual(res_existing_email.json()["message"], res_unknown_email.json()["message"])
-        self.assertEqual(res_existing_phone.json()["message"], res_unknown_phone.json()["message"])
+        self.assertEqual(res_existing_email.json()[
+                         "message"], res_unknown_email.json()["message"])
+        self.assertEqual(res_existing_phone.json()[
+                         "message"], res_unknown_phone.json()["message"])
         # Only existing email & phone actually trigger an email send
         self.assertEqual(mock_send.call_count, 2)
 
@@ -151,7 +153,8 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
         with patch("routes.auth.GmailClient.send_otp_email", return_value=True):
             res = self.client.post(
                 "/auth/signup",
-                json={"name": "Imposter", "mobile": "9111111111", "email": "other@test.com"},
+                json={"name": "Imposter", "mobile": "9111111111",
+                      "email": "other@test.com"},
             )
         self.assertEqual(res.status_code, 200)
         body = res.json()
@@ -176,7 +179,8 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()["status"], "error")
             if i == 4:
-                self.assertIn("Too many failed OTP attempts", r.json()["message"])
+                self.assertIn("Too many failed OTP attempts",
+                              r.json()["message"])
 
         # Even the previously valid OTP is now rejected
         r_after = self.client.post(
@@ -187,7 +191,8 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
         # Expired OTP rejection
         self.db.execute(
             "UPDATE customer_auth SET otp_hash = ?, otp_expires_at = ?, otp_attempts = 0 WHERE customer_id = ?",
-            (self.auth_routes.sha256("123456"), int(time.time()) - 60, "CUST_ALICE"),
+            (self.auth_routes.sha256("123456"),
+             int(time.time()) - 60, "CUST_ALICE"),
         )
         r_exp = self.client.post(
             "/auth/verify-otp", json={"email": "alice@test.com", "otp": "123456"}
@@ -198,7 +203,8 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
         # Fresh valid OTP succeeds and returns bearer token
         self.db.execute(
             "UPDATE customer_auth SET otp_hash = ?, otp_expires_at = ?, otp_attempts = 0 WHERE customer_id = ?",
-            (self.auth_routes.sha256("654321"), int(time.time()) + 300, "CUST_ALICE"),
+            (self.auth_routes.sha256("654321"), int(
+                time.time()) + 300, "CUST_ALICE"),
         )
         r_ok = self.client.post(
             "/auth/verify-otp", json={"email": "alice@test.com", "otp": "654321"}
@@ -230,13 +236,15 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
         # Rate limit per IP/email bucket
         self.auth_routes._otp_rate_buckets.clear()
         with patch.object(self.auth_routes, "OTP_RATE_LIMIT_MAX", 2), \
-             patch("routes.auth.GmailClient.send_otp_email", return_value=True):
+                patch("routes.auth.GmailClient.send_otp_email", return_value=True):
             self.assertEqual(
-                self.client.post("/auth/check-user", json={"method": "email", "value": "unknown1@test.com"}).status_code,
+                self.client.post(
+                    "/auth/check-user", json={"method": "email", "value": "unknown1@test.com"}).status_code,
                 200,
             )
             self.assertEqual(
-                self.client.post("/auth/check-user", json={"method": "email", "value": "unknown2@test.com"}).status_code,
+                self.client.post(
+                    "/auth/check-user", json={"method": "email", "value": "unknown2@test.com"}).status_code,
                 200,
             )
             r_limited = self.client.post(
@@ -280,28 +288,34 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
         self.assertEqual(r_alice_order.status_code, 200)
 
         # /order-history/{email}
-        self.assertEqual(self.client.get("/order-history/alice@test.com").status_code, 401)
+        self.assertEqual(self.client.get(
+            "/order-history/alice@test.com").status_code, 401)
         self.assertEqual(
-            self.client.get("/order-history/alice@test.com", headers=self.bob_headers).status_code,
+            self.client.get("/order-history/alice@test.com",
+                            headers=self.bob_headers).status_code,
             403,
         )
-        r_hist_alice = self.client.get("/order-history/alice@test.com", headers=self.alice_headers)
+        r_hist_alice = self.client.get(
+            "/order-history/alice@test.com", headers=self.alice_headers)
         self.assertEqual(r_hist_alice.status_code, 200)
         self.assertEqual(len(r_hist_alice.json()["orders"]), 1)
 
         # Staff can also view customer order history
         self.assertEqual(
-            self.client.get("/order-history/alice@test.com", headers=self.staff_headers).status_code,
+            self.client.get("/order-history/alice@test.com",
+                            headers=self.staff_headers).status_code,
             200,
         )
 
         # /active-order/{table_number}
         self.assertEqual(self.client.get("/active-order/4").status_code, 401)
-        r_active_bob = self.client.get("/active-order/4", headers=self.bob_headers)
+        r_active_bob = self.client.get(
+            "/active-order/4", headers=self.bob_headers)
         self.assertEqual(r_active_bob.status_code, 200)
         self.assertIsNone(r_active_bob.json()["order"])
 
-        r_active_alice = self.client.get("/active-order/4", headers=self.alice_headers)
+        r_active_alice = self.client.get(
+            "/active-order/4", headers=self.alice_headers)
         self.assertEqual(r_active_alice.status_code, 200)
         self.assertIsNotNone(r_active_alice.json()["order"])
 
@@ -332,18 +346,22 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
         r_rev_bob = self.client.post(
             "/reviews/submit",
             headers=self.bob_headers,
-            json={**valid_review, "Review_ID": review_id, "Overall_Experience": 1},
+            json={**valid_review, "Review_ID": review_id,
+                  "Overall_Experience": 1},
         )
         self.assertEqual(r_rev_bob.status_code, 403)
 
         # /reviews/customer/{email}
-        self.assertEqual(self.client.get("/reviews/customer/alice@test.com").status_code, 401)
+        self.assertEqual(self.client.get(
+            "/reviews/customer/alice@test.com").status_code, 401)
         self.assertEqual(
-            self.client.get("/reviews/customer/alice@test.com", headers=self.bob_headers).status_code,
+            self.client.get("/reviews/customer/alice@test.com",
+                            headers=self.bob_headers).status_code,
             403,
         )
         self.assertEqual(
-            self.client.get("/reviews/customer/alice@test.com", headers=self.alice_headers).status_code,
+            self.client.get("/reviews/customer/alice@test.com",
+                            headers=self.alice_headers).status_code,
             200,
         )
 
@@ -358,25 +376,41 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
             "time": "10:00:00",
             "transcriptText": "User: Hi",
         }
-        self.assertEqual(self.client.post("/chatbot/save-chat", json=chat_payload).status_code, 401)
+        guest_response = self.client.post(
+            "/chatbot/save-chat", json=chat_payload)
+        self.assertEqual(guest_response.status_code, 200)
+        self.assertEqual(guest_response.json()["status"], "ignored")
+
+        invalid_token_response = self.client.post(
+            "/chatbot/save-chat",
+            headers={"Authorization": "Bearer invalid-token"},
+            json=chat_payload,
+        )
+        self.assertEqual(invalid_token_response.status_code, 401)
         self.assertEqual(
-            self.client.post("/chatbot/save-chat", headers=self.bob_headers, json=chat_payload).status_code,
+            self.client.post(
+                "/chatbot/save-chat", headers=self.bob_headers, json=chat_payload).status_code,
             403,
         )
         self.assertEqual(
-            self.client.post("/chatbot/save-chat", headers=self.alice_headers, json=chat_payload).status_code,
+            self.client.post(
+                "/chatbot/save-chat", headers=self.alice_headers, json=chat_payload).status_code,
             200,
         )
 
         # /save-preferences
-        pref_payload = {"email": "alice@test.com", "preferences": {"dietary": "Veg"}}
-        self.assertEqual(self.client.post("/save-preferences", json=pref_payload).status_code, 401)
+        pref_payload = {"email": "alice@test.com",
+                        "preferences": {"dietary": "Veg"}}
+        self.assertEqual(self.client.post("/save-preferences",
+                         json=pref_payload).status_code, 401)
         self.assertEqual(
-            self.client.post("/save-preferences", headers=self.bob_headers, json=pref_payload).status_code,
+            self.client.post(
+                "/save-preferences", headers=self.bob_headers, json=pref_payload).status_code,
             403,
         )
         self.assertEqual(
-            self.client.post("/save-preferences", headers=self.alice_headers, json=pref_payload).status_code,
+            self.client.post(
+                "/save-preferences", headers=self.alice_headers, json=pref_payload).status_code,
             200,
         )
 
@@ -399,11 +433,13 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
         }
 
         with patch("agents.chatbot.classify_intent", return_value={"action": "general", "filters": [], "veg_only": False}), \
-             patch("agents.chatbot.groq_client.call_groq_with_retry", side_effect=fake_groq), \
-             patch("agents.chatbot.get_customer_details", wraps=chatbot_mod.get_customer_details) as mock_lookup:
-            r_guest = self.client.post("/chatbot/llm-chat", json=guest_spoof_payload)
+                patch("agents.chatbot.groq_client.call_groq_with_retry", side_effect=fake_groq), \
+                patch("agents.chatbot.get_customer_details", wraps=chatbot_mod.get_customer_details) as mock_lookup:
+            r_guest = self.client.post(
+                "/chatbot/llm-chat", json=guest_spoof_payload)
             self.assertEqual(r_guest.status_code, 200)
-            self.assertEqual(r_guest.json()["response"], "Hello! How can I help?")
+            self.assertEqual(
+                r_guest.json()["response"], "Hello! How can I help?")
             mock_lookup.assert_not_called()
             self.assertIn("User STATUS: GUEST", captured_prompts[-1])
             self.assertNotIn("Alice", captured_prompts[-1])
@@ -423,7 +459,8 @@ class TestCustomerSecurityPhase7(unittest.TestCase):
                 },
             )
             self.assertEqual(r_auth.status_code, 200)
-            mock_lookup.assert_called_once_with("alice@test.com", "", "CUST_ALICE")
+            mock_lookup.assert_called_once_with(
+                "alice@test.com", "", "CUST_ALICE")
             self.assertIn("User STATUS: LOGGED IN.", captured_prompts[-1])
             self.assertIn("Name: Alice.", captured_prompts[-1])
             self.assertNotIn("Bob", captured_prompts[-1])
