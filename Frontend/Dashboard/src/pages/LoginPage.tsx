@@ -45,44 +45,48 @@ export default function LoginPage() {
   };
 
   // ── Step 1: Submit credentials ─────────────────────────────────────────────
+
   const handleCredentialSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setLoading(true);
+
     try {
       if (tab === "register") {
-        // Register always uses email OTP
         const res = await staffRegister({ name, email, phone, role });
-        if (res.status === "error") { setError(res.message); return; }
+
+        if (res.status === "error") {
+          setError(res.message);
+          return;
+        }
+
         setPendingName(name);
         setPendingEmail(email);
         setStep("otp");
 
       } else if (loginMethod === "email") {
-        // Email login → OTP
         const res = await staffLogin({ method: "email", value: email });
+
         if (res.status === "not_found" || res.status === "error") {
           setError(res.message || "Account not found. Please register first.");
           return;
         }
+
         setPendingName(res.name || "");
         setPendingEmail(email);
         setStep("otp");
 
       } else {
-        // Phone login → direct (no OTP)
         const res = await staffLogin({ method: "phone", value: phone });
+
         if (res.status === "not_found" || res.status === "error") {
-          setError(res.message || "Account not found. Please register first.");
+          setError(res.message || "Account not found. Please contact administrator.");
           return;
         }
-        // Direct session — no OTP step
-        login({
-          staffId: res.staff_id,
-          name: res.name,
-          email: res.email,
-          role: res.role,
-        });
+
+        setPendingName(res.name || "");
+        setPendingEmail(res.email || "");
+        setStep("otp");
       }
     } catch (err: any) {
       setError(err.message || "Something went wrong. Please try again.");
@@ -91,19 +95,25 @@ export default function LoginPage() {
     }
   };
 
-  // ── Step 2: Verify OTP ─────────────────────────────────────────────────────
   const handleOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setLoading(true);
+
     try {
       const res = await staffVerifyOtp({ email: pendingEmail, otp });
-      if (res.status === "error") { setError(res.message); return; }
+
+      if (res.status === "error") {
+        setError(res.message);
+        return;
+      }
+
       login({
         staffId: res.staff_id,
         name: res.name,
         email: res.email,
         role: res.role,
+        accessToken: res.access_token,
       });
     } catch (err: any) {
       setError(err.message || "OTP verification failed.");
@@ -111,6 +121,7 @@ export default function LoginPage() {
       setLoading(false);
     }
   };
+
 
   // Helper: which email value to submit for OTP verification
   const activeEmail = tab === "register" ? email : pendingEmail;
@@ -222,11 +233,10 @@ export default function LoginPage() {
                           key={m}
                           type="button"
                           onClick={() => { setLoginMethod(m); setError(""); }}
-                          className={`flex-1 py-2 text-sm font-medium capitalize transition-colors ${
-                            loginMethod === m
-                              ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                              : "bg-background text-muted-foreground hover:text-foreground"
-                          }`}
+                          className={`flex-1 py-2 text-sm font-medium capitalize transition-colors ${loginMethod === m
+                            ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                            : "bg-background text-muted-foreground hover:text-foreground"
+                            }`}
                         >
                           {m === "email" ? "Email" : "Phone"}
                         </button>
@@ -276,10 +286,10 @@ export default function LoginPage() {
                       ? "Logging in…"
                       : "Sending OTP…"
                     : tab === "register"
-                    ? "Register & Get OTP"
-                    : loginMethod === "phone"
-                    ? "Login with Phone"
-                    : "Login with OTP"}
+                      ? "Register & Get OTP"
+                      : loginMethod === "phone"
+                        ? "Login with Phone"
+                        : "Login with OTP"}
                 </button>
               </form>
             )}

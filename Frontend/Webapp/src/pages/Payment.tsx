@@ -145,7 +145,17 @@ const Payment = () => {
   const { clearCart } = useCart();
 
   // Receive data from cart
-  const { totalAmount, cartItems, instructions, tableNumber: stateTable } = location.state || { totalAmount: 0, cartItems: [], instructions: "", tableNumber: "" };
+  const {
+    totalAmount = 0,
+    subtotal = 0,
+    taxes = 0,
+    discount = 0,
+    couponCode = null,
+    deliveryFee = 0,
+    cartItems = [],
+    instructions = "",
+    tableNumber: stateTable = ""
+  } = location.state || {};
   const currentTable = stateTable || useUser().tableNumber;
 
   const [paymentMethod, setPaymentMethod] = useState('cash');
@@ -164,6 +174,7 @@ const Payment = () => {
       cart_items: cartItems,
       final_total: totalAmount,
       discount_amount: 0,
+      coupon_code: couponCode,
       payment_method: 'CASH',
       instructions: instructions,
       table_number: currentTable
@@ -200,6 +211,7 @@ const Payment = () => {
       cart_items: cartItems,
       final_total: totalAmount,
       discount_amount: 0,
+      coupon_code: couponCode,
       payment_method: 'ONLINE',
       instructions: instructions,
       table_number: currentTable
@@ -231,9 +243,6 @@ const Payment = () => {
       paymentPromiseRef.current = null;
     }
   };
-
-  const taxes = Math.round(totalAmount * 0.05);
-  const subtotal = totalAmount - taxes;
 
   const payOptions = [
     {
@@ -293,6 +302,16 @@ const Payment = () => {
                 <span className="text-xs text-white/40">GST (5%)</span>
                 <span className="text-xs font-bold text-white/80">KSh {taxes.toLocaleString()}</span>
               </div>
+              {discount > 0 && couponCode && (
+                <div className="flex justify-between">
+                  <span className="text-xs text-green-400">
+                    Coupon ({couponCode})
+                  </span>
+                  <span className="text-xs font-bold text-green-400">
+                    -KSh {discount.toLocaleString()}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-xs text-white/40">Delivery Fee</span>
                 <span className="text-xs font-bold text-[#1BA672]">FREE</span>
@@ -327,9 +346,8 @@ const Payment = () => {
                   className={`pay-option ${paymentMethod === opt.id ? 'selected' : ''}`}
                   onClick={() => setPaymentMethod(opt.id)}
                 >
-                  <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors flex-shrink-0 ${
-                    paymentMethod === opt.id ? 'border-[#E23744]' : 'border-[#EFEFEF]'
-                  }`}>
+                  <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors flex-shrink-0 ${paymentMethod === opt.id ? 'border-[#E23744]' : 'border-[#EFEFEF]'
+                    }`}>
                     {paymentMethod === opt.id && <div className="w-2.5 h-2.5 rounded-full bg-[#E23744]" />}
                   </div>
 

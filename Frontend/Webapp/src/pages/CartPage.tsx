@@ -191,6 +191,11 @@ export default function CartPage() {
     navigate("/payment", {
       state: {
         totalAmount: finalTotal,
+        subtotal: totalPrice,
+        taxes: taxes,
+        discount: discountValue,
+        couponCode: selectedCoupon?.code || null,
+        deliveryFee: deliveryFee,
         cartItems: items,
         tableNumber: tableNumber,
         instructions: instructions

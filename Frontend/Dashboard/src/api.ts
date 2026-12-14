@@ -1,7 +1,29 @@
 export const API_BASE_URL = import.meta.env.VITE_API_URL;
 
+
+const authenticatedFetch = async (
+    url: string,
+    options: RequestInit = {}
+) => {
+    const raw = localStorage.getItem("dineiq_staff");
+    const staff = raw ? JSON.parse(raw) : null;
+    const token = staff?.accessToken;
+
+    const headers = new Headers(options.headers);
+
+    if (token) {
+        headers.set("Authorization", `Bearer ${token}`);
+    }
+
+    return fetch(url, {
+        ...options,
+        headers,
+    });
+};
+
+
 export const postCampaign = async (payload: any) => {
-    const response = await fetch(`${API_BASE_URL}/campaigns/add`, {
+    const response = await authenticatedFetch(`${API_BASE_URL}/campaigns/add`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -18,13 +40,13 @@ export const postCampaign = async (payload: any) => {
 };
 
 export const fetchReviews = async () => {
-    const response = await fetch(`${API_BASE_URL}/reviews/list`);
+    const response = await authenticatedFetch(`${API_BASE_URL}/reviews/list`);
     if (!response.ok) throw new Error("Failed to fetch reviews");
     return response.json();
 };
 
 export const updateReview = async (reviewId: string, payload: any) => {
-    const response = await fetch(`${API_BASE_URL}/reviews/update/${reviewId}`, {
+    const response = await authenticatedFetch(`${API_BASE_URL}/reviews/update/${reviewId}`, {
         method: "PATCH",
         headers: {
             "Content-Type": "application/json",
@@ -41,19 +63,19 @@ export const updateReview = async (reviewId: string, payload: any) => {
 };
 
 export const fetchDashboardList = async (entity: string) => {
-    const response = await fetch(`${API_BASE_URL}/dashboard/${entity}/list`);
+    const response = await authenticatedFetch(`${API_BASE_URL}/dashboard/${entity}/list`);
     if (!response.ok) throw new Error(`Failed to fetch ${entity} list`);
     return response.json();
 };
 
 export const fetchAnalyticsSummary = async () => {
-    const response = await fetch(`${API_BASE_URL}/dashboard/analytics/summary`);
+    const response = await authenticatedFetch(`${API_BASE_URL}/dashboard/analytics/summary`);
     if (!response.ok) throw new Error("Failed to fetch analytics summary");
     return response.json();
 };
 
 export const addMenuItem = async (payload: any) => {
-    const response = await fetch(`${API_BASE_URL}/dashboard/menu/add`, {
+    const response = await authenticatedFetch(`${API_BASE_URL}/dashboard/menu/add`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -66,7 +88,7 @@ export const addMenuItem = async (payload: any) => {
 };
 
 export const updateMenuItem = async (itemId: string, payload: any) => {
-    const response = await fetch(`${API_BASE_URL}/dashboard/menu/update/${itemId}`, {
+    const response = await authenticatedFetch(`${API_BASE_URL}/dashboard/menu/update/${itemId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -79,7 +101,7 @@ export const updateMenuItem = async (itemId: string, payload: any) => {
 };
 
 export const deleteMenuItem = async (itemId: string) => {
-    const response = await fetch(`${API_BASE_URL}/dashboard/menu/delete/${itemId}`, {
+    const response = await authenticatedFetch(`${API_BASE_URL}/dashboard/menu/delete/${itemId}`, {
         method: "DELETE",
     });
     if (!response.ok) {
@@ -140,7 +162,7 @@ export const submitTicket = async (payload: {
     creator_role: string;
     proposed_data: any;
 }) => {
-    const res = await fetch(`${API_BASE_URL}/tickets/submit`, {
+    const res = await authenticatedFetch(`${API_BASE_URL}/tickets/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -156,7 +178,7 @@ export const fetchTickets = async (status?: string, creatorId?: string) => {
     if (creatorId) params.append("creator_id", creatorId);
     if (params.toString()) url += `?${params.toString()}`;
 
-    const res = await fetch(url);
+    const res = await authenticatedFetch(url);
     if (!res.ok) throw new Error("Failed to fetch tickets");
     return res.json();
 };
@@ -170,7 +192,7 @@ export const actionTicket = async (payload: {
     admin_notes?: string;
     publish_schedule?: "IMMEDIATE" | "MIDNIGHT";
 }) => {
-    const res = await fetch(`${API_BASE_URL}/tickets/action`, {
+    const res = await authenticatedFetch(`${API_BASE_URL}/tickets/action`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -180,7 +202,7 @@ export const actionTicket = async (payload: {
 };
 
 export const acknowledgeTicket = async (ticketId: string) => {
-    const res = await fetch(`${API_BASE_URL}/tickets/acknowledge`, {
+    const res = await authenticatedFetch(`${API_BASE_URL}/tickets/acknowledge`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ticket_id: ticketId }),
@@ -192,13 +214,13 @@ export const acknowledgeTicket = async (ticketId: string) => {
 // ── Kitchen Display System ────────────────────────────────────────────────────
 
 export const fetchKitchenOrders = async () => {
-    const res = await fetch(`${API_BASE_URL}/kitchen/orders`);
+    const res = await authenticatedFetch(`${API_BASE_URL}/kitchen/orders`);
     if (!res.ok) throw new Error("Failed to fetch Kitchen orders");
     return res.json(); // { orders: [...] }
 };
 
 export const updateKitchenItemStatus = async (orderItemId: string, status: string) => {
-    const res = await fetch(`${API_BASE_URL}/kitchen/item-status`, {
+    const res = await authenticatedFetch(`${API_BASE_URL}/kitchen/item-status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ order_item_id: orderItemId, status }),
@@ -208,7 +230,7 @@ export const updateKitchenItemStatus = async (orderItemId: string, status: strin
 };
 
 export const updateKitchenOrderStatus = async (orderId: string, status: string) => {
-    const res = await fetch(`${API_BASE_URL}/kitchen/order-status`, {
+    const res = await authenticatedFetch(`${API_BASE_URL}/kitchen/order-status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ order_id: orderId, status }),

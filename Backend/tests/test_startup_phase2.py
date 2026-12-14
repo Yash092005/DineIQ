@@ -25,11 +25,14 @@ class TestStartupPhase2(unittest.TestCase):
                 "GROQ_API_KEY",
                 "SPREADSHEET_ID",
                 "SERVICE_ACCOUNT_FILE",
+                "PYTHON_DOTENV_DISABLED",
             ]
             saved_env = {k: os.environ.get(k) for k in env_keys}
             try:
                 for k in env_keys:
                     os.environ.pop(k, None)
+
+                os.environ["PYTHON_DOTENV_DISABLED"] = "1"
                 os.environ["DB_PATH"] = temp_db
 
                 # Freshly import dependencies & main with clean env
@@ -55,16 +58,21 @@ class TestStartupPhase2(unittest.TestCase):
                         self.assertEqual(r_coupons.status_code, 200)
 
                         # Protected endpoints enforce auth (401 without token)
-                        self.assertEqual(client.get("/dashboard/analytics/summary").status_code, 401)
-                        self.assertEqual(client.get("/kitchen/orders").status_code, 401)
+                        self.assertEqual(client.get(
+                            "/dashboard/analytics/summary").status_code, 401)
+                        self.assertEqual(client.get(
+                            "/kitchen/orders").status_code, 401)
 
-                        r_staff = client.post("/auth/staff/login", json={"method": "email", "value": "nobody@test.com"})
+                        r_staff = client.post(
+                            "/auth/staff/login", json={"method": "email", "value": "nobody@test.com"})
                         self.assertEqual(r_staff.status_code, 200)
                         self.assertEqual(r_staff.json()["status"], "not_found")
 
                     # Verify kitchen columns exist after startup
-                    order_cols = {r["name"] for r in sqlite_db.fetch_all("PRAGMA table_info(orders)")}
-                    item_cols = {r["name"] for r in sqlite_db.fetch_all("PRAGMA table_info(order_items)")}
+                    order_cols = {r["name"] for r in sqlite_db.fetch_all(
+                        "PRAGMA table_info(orders)")}
+                    item_cols = {r["name"] for r in sqlite_db.fetch_all(
+                        "PRAGMA table_info(order_items)")}
                     self.assertIn("instructions", order_cols)
                     self.assertIn("status", item_cols)
                     self.assertIn("special_instructions", item_cols)
@@ -76,10 +84,13 @@ class TestStartupPhase2(unittest.TestCase):
                         groq_common.call_groq_with_retry("hello")
 
                     # Insert a row and restart lifespan to verify existing data is preserved
-                    sqlite_db.insert("menu", {"item_id": "KEEP_1", "name": "Keep Dish", "is_active": "ACTIVE"}, queue_for_sync=False)
+                    sqlite_db.insert("menu", {
+                                     "item_id": "KEEP_1", "name": "Keep Dish", "is_active": "ACTIVE"}, queue_for_sync=False)
                     with TestClient(app_main.app) as client2:
-                        self.assertEqual(client2.get("/health").status_code, 200)
-                    rows = sqlite_db.fetch_all("SELECT * FROM menu WHERE item_id = 'KEEP_1'")
+                        self.assertEqual(client2.get(
+                            "/health").status_code, 200)
+                    rows = sqlite_db.fetch_all(
+                        "SELECT * FROM menu WHERE item_id = 'KEEP_1'")
                     self.assertEqual(len(rows), 1)
                 finally:
                     sqlite_db.close()
@@ -131,4 +142,3 @@ class TestStartupPhase2(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

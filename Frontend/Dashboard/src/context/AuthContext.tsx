@@ -1,4 +1,3 @@
-// Dashboard/src/context/AuthContext.tsx
 
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 
@@ -7,6 +6,7 @@ interface StaffUser {
   name: string;
   email: string;
   role: string;
+  accessToken: string;
 }
 
 interface AuthContextType {
@@ -23,7 +23,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [staff, setStaff] = useState<StaffUser | null>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : null;
+      if (!raw) return null;
+
+      const parsed = JSON.parse(raw);
+      return parsed.accessToken ? parsed : null;
     } catch {
       return null;
     }

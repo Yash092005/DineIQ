@@ -113,8 +113,10 @@ class TestOrderPhase4(unittest.TestCase):
                 json={
                     "customer_email": "alice@test.com",
                     "cart_items": [
-                        {"id": "Item_0001", "name": "Burger", "price": 1.0, "quantity": 2},
-                        {"Item_ID": "Item_0002", "Item_Name": "Fries", "Current_Price": 1.0, "quantity": 1},
+                        {"id": "Item_0001", "name": "Burger",
+                            "price": 1.0, "quantity": 2},
+                        {"Item_ID": "Item_0002", "Item_Name": "Fries",
+                            "Current_Price": 1.0, "quantity": 1},
                     ],
                     "final_total": 3.0,  # Tampered client total
                     "table_number": 4,   # Numeric table_number
@@ -128,13 +130,15 @@ class TestOrderPhase4(unittest.TestCase):
         # 2*500 + 1*200 = 1200; 5% tax = 60 -> 1260.0
         self.assertEqual(body["final_total"], 1260.0)
 
-        order = self.db.fetch_one("SELECT * FROM orders WHERE order_id = ?", (body["order_id"],))
+        order = self.db.fetch_one(
+            "SELECT * FROM orders WHERE order_id = ?", (body["order_id"],))
         self.assertIsNotNone(order)
         self.assertEqual(order["customer_id"], "Cust_0001")
         self.assertEqual(order["order_price"], 1260.0)
         self.assertEqual(order["payment_method"], "ONLINE")
 
-        items = self.db.fetch_all("SELECT * FROM order_items WHERE order_id = ? ORDER BY order_item_id", (body["order_id"],))
+        items = self.db.fetch_all(
+            "SELECT * FROM order_items WHERE order_id = ? ORDER BY order_item_id", (body["order_id"],))
         self.assertEqual(len(items), 2)
         self.assertEqual(items[0]["price"], 500.0)
         self.assertEqual(items[1]["price"], 200.0)
@@ -189,19 +193,22 @@ class TestOrderPhase4(unittest.TestCase):
         # Pre-seed Ord_0001 directly
         self.db.insert(
             "orders",
-            {"order_id": "Ord_0001", "customer_id": "Cust_0001", "order_price": 100.0, "status": "CREATED"},
+            {"order_id": "Ord_0001", "customer_id": "Cust_0001",
+                "order_price": 100.0, "status": "CREATED"},
             queue_for_sync=False,
         )
         with patch("agents.categorization.categorize_single_customer", return_value=True):
             r1 = self.client.post(
                 "/place-order",
                 headers=self.cust_headers,
-                json={"customer_email": "alice@test.com", "cart_items": [{"id": "Item_0001", "quantity": 1}]},
+                json={"customer_email": "alice@test.com",
+                      "cart_items": [{"id": "Item_0001", "quantity": 1}]},
             )
             r2 = self.client.post(
                 "/place-order",
                 headers=self.cust_headers,
-                json={"customer_email": "alice@test.com", "cart_items": [{"id": "Item_0002", "quantity": 1}]},
+                json={"customer_email": "alice@test.com",
+                      "cart_items": [{"id": "Item_0002", "quantity": 1}]},
             )
         self.assertEqual(r1.status_code, 200)
         self.assertEqual(r2.status_code, 200)
@@ -215,8 +222,10 @@ class TestOrderPhase4(unittest.TestCase):
             "idempotency_key": "idem-uuid-12345",
         }
         with patch("agents.categorization.categorize_single_customer", return_value=True):
-            r1 = self.client.post("/place-order", headers=self.cust_headers, json=payload)
-            r2 = self.client.post("/place-order", headers=self.cust_headers, json=payload)
+            r1 = self.client.post(
+                "/place-order", headers=self.cust_headers, json=payload)
+            r2 = self.client.post(
+                "/place-order", headers=self.cust_headers, json=payload)
 
         self.assertEqual(r1.status_code, 200)
         self.assertEqual(r2.status_code, 200)
@@ -235,7 +244,8 @@ class TestOrderPhase4(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200)
         order_id = res.json()["order_id"]
-        order = self.db.fetch_one("SELECT * FROM orders WHERE order_id = ?", (order_id,))
+        order = self.db.fetch_one(
+            "SELECT * FROM orders WHERE order_id = ?", (order_id,))
         self.assertIsNone(order["customer_id"])
         self.assertEqual(order["order_price"], 420.0)  # 2*200 + 5% (20)
         # No fake customer row created
@@ -251,7 +261,8 @@ class TestOrderPhase4(unittest.TestCase):
                     "cart_items": [{"id": "Item_0001", "quantity": bad_qty}],
                 },
             )
-            self.assertEqual(r.status_code, 400, f"Expected 400 for quantity={bad_qty}")
+            self.assertEqual(r.status_code, 400,
+                             f"Expected 400 for quantity={bad_qty}")
 
         r_empty = self.client.post(
             "/place-order",
@@ -259,7 +270,77 @@ class TestOrderPhase4(unittest.TestCase):
         )
         self.assertEqual(r_empty.status_code, 400)
 
+    def test_harvest50_coupon_server_side_discount(self):
+        with patch("agents.categorization.categorize_single_customer", return_value=True):
+            res = self.client.post(
+                "/place-order",
+                headers=self.cust_headers,
+                json={
+                    "customer_email": "alice@test.com",
+                    "cart_items": [{"id": "Item_0001", "quantity": 1}],
+                    "coupon_code": "HARVEST50",
+                    "final_total": 1.0,
+                },
+            )
+
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["final_total"], 475.0)
+
+    def test_combo30_coupon_server_side_discount(self):
+        with patch("agents.categorization.categorize_single_customer", return_value=True):
+            res = self.client.post(
+                "/place-order",
+                headers=self.cust_headers,
+                json={
+                    "customer_email": "alice@test.com",
+                    "cart_items": [{"id": "Item_0001", "quantity": 1}],
+                    "coupon_code": "COMBO30",
+                    "final_total": 1.0,
+                },
+            )
+
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["final_total"], 375.0)
+
+    def test_invalid_or_ineligible_coupon_rejected(self):
+        for coupon_code in ("INVALID", "HARVEST50"):
+            res = self.client.post(
+                "/place-order",
+                headers=self.cust_headers,
+                json={
+                    "customer_email": "alice@test.com",
+                    "cart_items": [{"id": "Item_0002", "quantity": 1}],
+                    "coupon_code": coupon_code,
+                },
+            )
+            self.assertEqual(res.status_code, 400)
+
+        self.assertEqual(self.db.fetch_all("SELECT * FROM orders"), [])
+
+    def test_welcome100_rejected_for_returning_customer(self):
+        self.db.insert(
+            "orders",
+            {
+                "order_id": "Ord_0001",
+                "customer_id": "Cust_0001",
+                "order_price": 100.0,
+                "status": "COMPLETED",
+            },
+            queue_for_sync=False,
+        )
+
+        res = self.client.post(
+            "/place-order",
+            headers=self.cust_headers,
+            json={
+                "customer_email": "alice@test.com",
+                "cart_items": [{"id": "Item_0001", "quantity": 1}],
+                "coupon_code": "WELCOME100",
+            },
+        )
+
+        self.assertEqual(res.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()
-

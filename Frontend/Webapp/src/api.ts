@@ -127,21 +127,34 @@ export const api = {
 
     async fetchOrderHistory(email: string) {
         try {
-            const res = await fetch(`${API_BASE_URL}/order-history/${email}`);
+            const token = localStorage.getItem("dineiq_access_token");
+
+            const res = await fetch(`${API_BASE_URL}/order-history/${email}`, {
+                headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+            });
+
             return await res.json();
         } catch (e) {
-            console.error("Order History Error:", e);
-            return { orders: [] };
+            console.error("Fetch Order History Error:", e);
+            return null;
         }
     },
 
     async placeOrder(orderData: any) {
         try {
+            const token = localStorage.getItem("dineiq_access_token");
+
             const res = await fetch(`${API_BASE_URL}/place-order`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
                 body: JSON.stringify(orderData),
             });
+
             return await res.json();
         } catch (e) {
             console.error("Place Order Error:", e);
@@ -189,7 +202,14 @@ export const api = {
 
     async fetchActiveOrder(tableNumber: number | string) {
         try {
-            const res = await fetch(`${API_BASE_URL}/active-order/${tableNumber}`);
+            const token = localStorage.getItem("dineiq_access_token");
+
+            const res = await fetch(`${API_BASE_URL}/active-order/${tableNumber}`, {
+                headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+            });
+
             return await res.json();
         } catch (e) {
             console.error("Fetch Active Order Error:", e);
