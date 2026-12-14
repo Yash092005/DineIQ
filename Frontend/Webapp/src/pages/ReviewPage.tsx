@@ -24,7 +24,7 @@ const categories = [
 
 export default function ReviewPage() {
     const navigate = useNavigate();
-    const { profile } = useUser();
+    const { profile, authToken } = useUser();
     const { toast } = useToast();
     const [loading, setLoading] = useState(false);
     const [fetching, setFetching] = useState(false);
@@ -44,7 +44,7 @@ export default function ReviewPage() {
         const loadLatestReview = async () => {
             if (!profile.email) return;
             setFetching(true);
-            const data = await api.fetchLatestReview(profile.email);
+            const data = await api.fetchLatestReview(profile.email, authToken);
             if (data && data.Review_ID) {
                 setReviewId(data.Review_ID);
                 setRatings({
@@ -101,7 +101,7 @@ export default function ReviewPage() {
             Review_Type: reviewType,
         };
 
-        const result = await api.submitReview(reviewData);
+        const result = await api.submitReview(reviewData, authToken);
         setLoading(false);
 
         if (result && result.status === "success") {

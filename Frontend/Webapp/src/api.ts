@@ -162,11 +162,14 @@ export const api = {
         }
     },
 
-    async submitReview(reviewData: any) {
+    async submitReview(reviewData: any, authToken: string | null) {
         try {
             const res = await fetch(`${API_BASE_URL}/reviews/submit`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+                },
                 body: JSON.stringify(reviewData),
             });
             return await res.json();
@@ -176,9 +179,13 @@ export const api = {
         }
     },
 
-    async fetchLatestReview(email: string) {
+    async fetchLatestReview(email: string, authToken: string | null) {
         try {
-            const res = await fetch(`${API_BASE_URL}/reviews/customer/${email}`);
+            const res = await fetch(`${API_BASE_URL}/reviews/customer/${email}`, {
+                headers: {
+                    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+                },
+            });
             return await res.json();
         } catch (e) {
             console.error("Fetch Latest Review Error:", e);

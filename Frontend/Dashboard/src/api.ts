@@ -119,7 +119,7 @@ export const staffRegister = async (payload: {
     phone?: string;
     role: string;
 }) => {
-    const res = await fetch(`${API_BASE_URL}/auth/staff/register`, {
+    const res = await authenticatedFetch(`${API_BASE_URL}/auth/staff/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -230,7 +230,7 @@ export const updateKitchenItemStatus = async (orderItemId: string, status: strin
 };
 
 export const updateKitchenOrderStatus = async (orderId: string, status: string) => {
-    const res = await authenticatedFetch(`${API_BASE_URL}/kitchen/order-status`, {
+    const res = await fetch(`${API_BASE_URL}/kitchen/order-status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ order_id: orderId, status }),
