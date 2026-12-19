@@ -3,6 +3,9 @@
 # ---------------------------------------------------------
 # Library and Packages Import
 # ---------------------------------------------------------
+from agents.menu import get_menu_agent
+from services.security import assert_email_owner_or_staff, get_current_user, get_optional_user, STAFF_ROLES
+from services.dependencies import sheets as sheets_client, groq_chatbot as groq_client, sqlite_db
 import os
 import re
 import json
@@ -23,13 +26,10 @@ SPREADSHEET_ID = os.environ.get("SPREADSHEET_ID", "").strip()
 # ---------------------------------------------------------
 # Centralized Singletons
 # ---------------------------------------------------------
-from services.dependencies import sheets as sheets_client, groq_chatbot as groq_client, sqlite_db
-from services.security import assert_email_owner_or_staff, get_current_user, get_optional_user, STAFF_ROLES
 
 # ---------------------------------------------------------
 # Menu Agent (singleton via menu.py)
 # ---------------------------------------------------------
-from agents.menu import get_menu_agent
 menu_agent = get_menu_agent()
 
 CHATS_SHEET = "Chats"
@@ -42,8 +42,9 @@ chatbot_router = APIRouter()
 
 # ── Menu cache (avoids repeated Google Sheets round-trips) ───────────────────
 _menu_cache: list[dict] = []
-_menu_cache_ts: float   = 0.0
-MENU_CACHE_TTL: int     = 300   # seconds (5 minutes)
+_menu_cache_ts: float = 0.0
+MENU_CACHE_TTL: int = 300   # seconds (5 minutes)
+
 
 def get_cached_menu() -> list[dict]:
     global _menu_cache, _menu_cache_ts
@@ -51,19 +52,29 @@ def get_cached_menu() -> list[dict]:
         print(f"✅ Menu from cache ({len(_menu_cache)} items)")
         return _menu_cache
     print("🔄 Fetching fresh menu from Sheets...")
-    _menu_cache    = menu_agent.get_menu()
+    _menu_cache = menu_agent.get_menu()
 
     # Enrich the base menu_agent.get_menu() with isVeg for the chatbot filter
     # Main project menu.py doesn't have a direct _is_veg_item on the dictionary returned
     # so we will use the description to guess if it's missing
     for item in _menu_cache:
         if "isVeg" not in item:
-            name_desc = (str(item.get("name", "")) + " " + str(item.get("description", ""))).lower()
-            non_veg = ['chicken', 'mutton', 'fish', 'egg', 'meat', 'prawn', 'lamb', 'pork', 'beef']
+            name_desc = (
+                str(item.get("name", "")) + " " +
+                str(item.get("description", ""))
+            ).lower()
+
+            non_veg = [
+                'chicken', 'mutton', 'fish', 'egg',
+                'meat', 'prawn', 'lamb', 'pork', 'beef'
+            ]
+
             item["isVeg"] = not any(nv in name_desc for nv in non_veg)
-            item["category"] = "General" # Safe default
-            if "id" not in item:
-                item["id"] = ""
+            item["category"] = item.get("category") or "General"
+
+        item["id"] = str(
+            item.get("id") or item.get("item_id") or item.get("Item_ID") or ""
+        ).strip()
 
     _menu_cache_ts = time.time()
     return _menu_cache
@@ -71,14 +82,18 @@ def get_cached_menu() -> list[dict]:
 # ---------------------------------------------------------
 # REQUEST / RESPONSE MODELS
 # ---------------------------------------------------------
+
+
 class FrontendChatItem(BaseModel):
     role: str
     text: str
+
 
 class ComboIngredient(BaseModel):
     name: str
     price: float
     item_id: str = ""
+
 
 class ComboData(BaseModel):
     id: str
@@ -87,6 +102,7 @@ class ComboData(BaseModel):
     totalPrice: float
     savings: float = 0.0
 
+
 class ChatRequest(BaseModel):
     chatHistory: list[FrontendChatItem]
     userMessage: str
@@ -94,10 +110,22 @@ class ChatRequest(BaseModel):
     clientId: str | None = None
     clientEmail: str | None = None
     clientPhone: str | None = None
+    tableNumber: str | None = None
+
+
+class OrderDraftItem(BaseModel):
+    item_id: str
+    name: str
+    quantity: int
+    unit_price: float
+
 
 class ChatResponse(BaseModel):
     response: str
-    combos: list[ComboData] = []   # ← structured combos for frontend cards
+    combos: list[ComboData] = []
+    order_draft: list[OrderDraftItem] = []
+    requires_confirmation: bool = False
+
 
 class ChatSession(BaseModel):
     clientId: str
@@ -108,6 +136,7 @@ class ChatSession(BaseModel):
     date: str
     time: str
     transcriptText: str
+
 
 # ---------------------------------------------------------
 # SYSTEM PROMPT
@@ -142,7 +171,23 @@ General Rules:
 2. For vegan/veg queries: ONLY suggest [VEG] items.
 3. Language: Use descriptive, appetizing, and sophisticated language. Focus on "freshness", "organic quality", and "local flavors".
 4. Return ONLY the reply message (no JSON, no metadata).
-5. Do NOT take orders (redirect to "Place Order" page).
+5. You can help customers build an order directly in the chat.
+   - Ask which menu items they want and the quantity of each.
+   - Only recommend or accept items that exist in the MENU block.
+   - Ask for the table number if it is not available.
+   - Summarize the selected items, quantities, and estimated total.
+   - Ask the customer for explicit confirmation before submitting an order.
+   - Never claim an order has been placed unless the ordering system confirms success.
+   - Never invent order IDs, prices, availability, or order status.
+
+For ORDERING:
+- Guide customers through selecting menu items and quantities.
+- Do not assume a customer wants to order just because they ask for recommendations.
+- Collect the table number before order submission.
+- If the customer changes an item or quantity, update the order summary.
+- Before submission, clearly display the complete order summary and ask for confirmation.
+- Only submit after explicit customer confirmation.
+- If the customer declines, do not submit the order.
 
 For COMBO suggestions:
 - Hand-pick 2–3 harmonious pairings and give them "Harvest" inspired names.
@@ -157,7 +202,7 @@ INTENT_SYSTEM = """You are an intent classifier for a restaurant chatbot.
 
 Given the user's latest message and recent chat history, return ONLY a valid JSON object like:
 {
-  "action": "suggest_items" | "suggest_combos" | "general",
+  "action": "suggest_items" | "suggest_combos" | "order" | "general",
   "filters": ["veg", "spicy", "dessert", "drinks", "starter"],
   "veg_only": true | false,
   "summary": "one sentence describing what the user wants"
@@ -165,11 +210,14 @@ Given the user's latest message and recent chat history, return ONLY a valid JSO
 
 Rules:
 - action = "suggest_combos" → user wants a meal bundle / combo deal
-- action = "suggest_items"  → user wants dish recommendations (even if they say "food", "spicy", "vegan", etc.)
-- action = "general"        → greeting, reservation, complaints, or anything NOT about the menu
+- action = "suggest_items"  → user wants dish recommendations
+- action = "order" → user explicitly wants to order, add items to an order, or proceed with checkout
+- action = "general" → greeting, reservation, complaints, or anything NOT about menu recommendations or ordering
+- Do NOT classify ordinary menu questions or recommendations as "order".
 - filters: list of relevant keywords (category names, flavour tags, dietary tags)
 - veg_only: true ONLY if user explicitly mentions veg/vegan/vegetarian
 - Return ONLY raw JSON. No markdown. No explanation."""
+
 
 def classify_intent(user_message: str, history: list[FrontendChatItem]) -> dict:
     """Use Groq to classify what the user wants — no hardcoded keywords."""
@@ -198,12 +246,15 @@ JSON:"""
 # ---------------------------------------------------------
 # STEP 2 — TOOL: Fetch and filter menu
 # ---------------------------------------------------------
+
+
 def fetch_filtered_menu(filters: list[str], veg_only: bool) -> list[dict]:
     """Return filtered menu — from cache, Google Sheets only hit once per 5 min."""
     menu = get_cached_menu()
 
     # Drop zero-price items
-    menu = [item for item in menu if item.get("price") and float(item.get("price", 0)) > 0]
+    menu = [item for item in menu if item.get(
+        "price") and float(item.get("price", 0)) > 0]
 
     # Apply veg filter
     if veg_only:
@@ -215,7 +266,8 @@ def fetch_filtered_menu(filters: list[str], veg_only: bool) -> list[dict]:
         filtered = [
             item for item in menu
             if any(
-                kw in item.get("name", "").lower() or kw in item.get("category", "").lower()
+                kw in item.get("name", "").lower() or kw in item.get(
+                    "category", "").lower()
                 for kw in filter_lower
             )
         ]
@@ -223,16 +275,20 @@ def fetch_filtered_menu(filters: list[str], veg_only: bool) -> list[dict]:
 
     return menu
 
+
 def format_menu_for_llm(menu: list[dict], max_items: int = 60) -> str:
     """Format menu list into a clean text block for the LLM prompt."""
     lines = []
     for item in menu[:max_items]:
-        name     = item.get("name", "Unknown")
-        price    = item.get("price", 0)
+        name = item.get("name", "Unknown")
+        price = item.get("price", 0)
         category = item.get("category", "")
-        veg      = "[VEG]" if item.get("isVeg") else "[NON-VEG]"
-        lines.append(f"• {name} — KSh {price} {veg} [{category}]")
+        veg = "[VEG]" if item.get("isVeg") else "[NON-VEG]"
+        item_id = item.get("id") or item.get("item_id") or item.get("Item_ID")
+        lines.append(
+            f"• ID: {item_id} | {name} — KSh {price} {veg} [{category}]")
     return "\n".join(lines)
+
 
 # ---------------------------------------------------------
 # STRUCTURED COMBO GENERATOR — returns JSON for frontend cards
@@ -263,6 +319,7 @@ RULES:
 - Return valid JSON array only, no markdown, no explanation.
 """
 
+
 def generate_structured_combos(menu: list[dict], menu_text: str, user_request: str) -> list[dict]:
     """Ask Groq to return structured combo JSON from the real menu, then enrich with real Item_IDs."""
     prompt = f"{COMBO_JSON_PROMPT}\n\nUser requested: {user_request}\n\nMENU:\n{menu_text}\n\nJSON:"
@@ -273,11 +330,13 @@ def generate_structured_combos(menu: list[dict], menu_text: str, user_request: s
     name_lookup: dict[str, dict] = {}
     for item in menu:
         clean = item.get("name", "").strip().lower()
-        name_lookup[clean] = {"id": item.get("id", ""), "price": float(item.get("price") or 0)}
+        name_lookup[clean] = {"id": item.get(
+            "id", ""), "price": float(item.get("price") or 0)}
 
     def find_item(item_name: str) -> dict:
         """Fuzzy-match item name against real menu entries."""
-        clean_name = re.sub(r"^\d+x?\s*|x?\d+\s*$", "", item_name).strip().lower()
+        clean_name = re.sub(r"^\d+x?\s*|x?\d+\s*$", "",
+                            item_name).strip().lower()
         if clean_name in name_lookup:
             return name_lookup[clean_name]
 
@@ -292,13 +351,14 @@ def generate_structured_combos(menu: list[dict], menu_text: str, user_request: s
         if best_match:
             return best_match
 
-        print(f"⚠️ Item ID lookup failed for: '{item_name}' (cleaned: '{clean_name}')")
+        print(
+            f"⚠️ Item ID lookup failed for: '{item_name}' (cleaned: '{clean_name}')")
         return {"id": "", "price": 0}
 
     try:
         clean = re.sub(r"```(?:json)?", "", raw or "").strip().strip("`")
         start = clean.find("[")
-        end   = clean.rfind("]") + 1
+        end = clean.rfind("]") + 1
         if start == -1 or end == 0:
             return []
         combos = json.loads(clean[start:end])
@@ -309,15 +369,16 @@ def generate_structured_combos(menu: list[dict], menu_text: str, user_request: s
             total = 0.0
             for ing in combo.get("items", []):
                 info = find_item(ing.get("name", ""))
-                real_price = info["price"] if info["price"] > 0 else float(ing.get("price", 0))
-                item_id    = info["id"] or ""
+                real_price = info["price"] if info["price"] > 0 else float(
+                    ing.get("price", 0))
+                item_id = info["id"] or ""
                 enriched_items.append({
                     "name":    ing.get("name"),
                     "price":   real_price,
                     "item_id": item_id,
                 })
                 total += real_price
-            combo["items"]      = enriched_items
+            combo["items"] = enriched_items
             combo["totalPrice"] = round(total, 2)
 
         return combos
@@ -325,9 +386,96 @@ def generate_structured_combos(menu: list[dict], menu_text: str, user_request: s
         print(f"⚠️ Combo JSON parse error: {e}")
         return []
 
+
+def generate_order_draft(menu: list[dict], user_request: str) -> list[dict]:
+    """Extract requested items and quantities using verified menu IDs."""
+
+    valid_menu = {
+        str(item.get("id", "")).strip(): item
+        for item in menu
+        if str(item.get("id", "")).strip()
+        and float(item.get("price") or 0) > 0
+    }
+
+    menu_options = "\n".join(
+        f"ID: {item_id} | Name: {item.get('name')} | "
+        f"Price: {item.get('price')}"
+        for item_id, item in valid_menu.items()
+    )
+
+    prompt = f"""
+You are an order extraction assistant.
+
+Extract only the food items explicitly requested by the customer.
+
+AVAILABLE MENU:
+{menu_options}
+
+CUSTOMER REQUEST:
+{user_request}
+
+RULES:
+- Return ONLY a valid JSON array.
+- Each entry must contain item_id and quantity.
+- Use only IDs from the AVAILABLE MENU.
+- Quantity must be an integer greater than zero.
+- Do not invent items or IDs.
+- If no clear menu item is requested, return [].
+
+Example:
+[{{"item_id": "DEMO_001", "quantity": 2}}]
+"""
+
+    try:
+        raw = groq_client.call_groq_with_retry(prompt)
+        clean = re.sub(r"```(?:json)?", "", raw or "").strip().strip("`")
+        start = clean.find("[")
+        end = clean.rfind("]") + 1
+
+        if start == -1 or end <= start:
+            return []
+
+        extracted = json.loads(clean[start:end])
+        if not isinstance(extracted, list):
+            return []
+
+        draft = {}
+
+        for entry in extracted:
+            item_id = str(entry.get("item_id", "")).strip()
+            item = valid_menu.get(item_id)
+
+            quantity = entry.get("quantity")
+
+            if (
+                not item
+                or isinstance(quantity, bool)
+                or not isinstance(quantity, int)
+                or quantity < 1
+                or quantity > 100
+            ):
+                continue
+
+            if item_id not in draft:
+                draft[item_id] = {
+                    "item_id": item_id,
+                    "name": item["name"],
+                    "quantity": 0,
+                    "unit_price": float(item["price"]),
+                }
+
+            draft[item_id]["quantity"] += quantity
+
+        return list(draft.values())
+
+    except Exception as e:
+        print(f"Order extraction error: {e}")
+        return []
 # ---------------------------------------------------------
 # Helper: Find customer in Customer_Auth
 # ---------------------------------------------------------
+
+
 def get_customer_details(email: str | None, phone: str | None, client_id: str | None):
     if not email and not phone and not client_id:
         return None
@@ -347,7 +495,7 @@ def get_customer_details(email: str | None, phone: str | None, client_id: str | 
         for r in rows:
             if str(r.get("Customer_ID") or "").strip() == search_id:
                 return r
-    
+
     # Priority 2: Email Match
     if search_email:
         for r in rows:
@@ -365,8 +513,11 @@ def get_customer_details(email: str | None, phone: str | None, client_id: str | 
 # ---------------------------------------------------------
 # Helper: FORMAT PROMPT FOR LLM
 # ---------------------------------------------------------
+
+
 def build_prompt(history, system_prompt, client_name, user_message, menu_context=""):
-    lines = [system_prompt.replace("{clientName}", client_name), "\nConversation:\n"]
+    lines = [system_prompt.replace(
+        "{clientName}", client_name), "\nConversation:\n"]
 
     for item in history:
         role = "Assistant" if item.role == "ai" else "User"
@@ -392,6 +543,8 @@ def health():
 # ---------------------------------------------------------
 # LLM CHAT ENDPOINT (3-step loop)
 # ---------------------------------------------------------
+
+
 @chatbot_router.post("/llm-chat", response_model=ChatResponse)
 async def llm_chat(
     req: ChatRequest,
@@ -415,12 +568,13 @@ async def llm_chat(
                     "",
                     current_user.get("sub") or "",
                 )
-        
+
         # Determine User State
         user_context_instruction = ""
-        
+
         # Default name if guest
-        real_client_name = req.clientName if req.clientName and req.clientName.lower() != "guest" else "Guest"
+        real_client_name = req.clientName if req.clientName and req.clientName.lower(
+        ) != "guest" else "Guest"
 
         if customer and current_user:
             # --- USER IS REGISTERED & VERIFIED ---
@@ -438,17 +592,21 @@ async def llm_chat(
         # 2️⃣ STEP 1: Classify intent with Groq (offloaded from event loop)
         print("🔍 Classifying intent...")
         intent = await asyncio.to_thread(classify_intent, req.userMessage, req.chatHistory)
-        action  = intent.get("action", "general")
+        action = intent.get("action", "general")
         filters = intent.get("filters", [])
         veg_only = intent.get("veg_only", False)
-        print(f"✅ Intent: action={action}, filters={filters}, veg_only={veg_only}")
+        print(
+            f"✅ Intent: action={action}, filters={filters}, veg_only={veg_only}")
 
         # 3️⃣ STEP 2: Get filtered menu from cache
         menu = []
         menu_text = ""
-        if action in ("suggest_items", "suggest_combos"):
+        if action in ("suggest_items", "suggest_combos", "order"):
             try:
-                menu = await asyncio.to_thread(fetch_filtered_menu, filters, veg_only)
+                if action == "order":
+                    menu = await asyncio.to_thread(fetch_filtered_menu, [], False)
+                else:
+                    menu = await asyncio.to_thread(fetch_filtered_menu, filters, veg_only)
                 menu_text = format_menu_for_llm(menu)
                 print(f"🍽️ {len(menu)} menu items ready for LLM")
             except Exception as e:
@@ -467,22 +625,48 @@ async def llm_chat(
 
         # 5️⃣ STEP 3: Parallel Groq calls via asyncio.to_thread (never blocks event loop)
         print("🚀 Starting Groq calls...")
+        structured_combos = []
+        structured_order_draft = []
+
         if action == "suggest_combos" and menu_text:
             structured_combos, ai_reply = await asyncio.gather(
-                asyncio.to_thread(generate_structured_combos, menu, menu_text, req.userMessage),
-                asyncio.to_thread(groq_client.call_groq_with_retry, reply_prompt),
+                asyncio.to_thread(
+                    generate_structured_combos,
+                    menu, menu_text, req.userMessage
+                ),
+                asyncio.to_thread(
+                    groq_client.call_groq_with_retry, reply_prompt
+                ),
             )
-            print(f"✅ Parallel done: {len(structured_combos)} combos + reply")
+
+        elif action == "order" and menu:
+            structured_order_draft, ai_reply = await asyncio.gather(
+                asyncio.to_thread(
+                    generate_order_draft,
+                    menu, req.userMessage
+                ),
+                asyncio.to_thread(
+                    groq_client.call_groq_with_retry, reply_prompt
+                ),
+            )
+
         else:
-            structured_combos = []
-            ai_reply = await asyncio.to_thread(groq_client.call_groq_with_retry, reply_prompt)
+            ai_reply = await asyncio.to_thread(
+                groq_client.call_groq_with_retry, reply_prompt
+            )
 
         if not ai_reply:
             raise Exception("Empty response from LLM")
 
         return ChatResponse(
             response=ai_reply,
-            combos=[ComboData(**c) for c in structured_combos] if structured_combos else []
+            combos=[
+                ComboData(**c) for c in structured_combos
+            ] if structured_combos else [],
+            order_draft=[
+                OrderDraftItem(**item) for item in structured_order_draft
+            ] if structured_order_draft else [],
+            requires_confirmation=bool(structured_order_draft),
         )
 
     except Exception as e:
@@ -494,12 +678,16 @@ async def llm_chat(
 # ---------------------------------------------------------
 # Helper: Generate next Chat ID (SQLite-backed)
 # ---------------------------------------------------------
+
+
 def generate_next_chat_id():
     return sqlite_db.next_sequential_id("chats", "chat_id", "Chat_", width=5)
 
 # ---------------------------------------------------------
 # SAVE CHAT SESSION ENDPOINT
 # ---------------------------------------------------------
+
+
 @chatbot_router.post("/save-chat")
 async def save_chat(
     session: ChatSession,
@@ -521,19 +709,24 @@ async def save_chat(
         if session.clientEmail:
             assert_email_owner_or_staff(current_user, session.clientEmail)
         if session.clientId and session.clientId != current_user["sub"]:
-            raise HTTPException(status_code=403, detail="Access denied: cannot save chat for another customer")
+            raise HTTPException(
+                status_code=403, detail="Access denied: cannot save chat for another customer")
 
     try:
         # 1️⃣ Find existing customer (use verified identity for customers)
-        lookup_email = current_user.get("email") if role not in STAFF_ROLES else session.clientEmail
+        lookup_email = current_user.get(
+            "email") if role not in STAFF_ROLES else session.clientEmail
         lookup_id = current_user["sub"] if role not in STAFF_ROLES else session.clientId
-        customer = get_customer_details(lookup_email, session.clientPhone, lookup_id)
-        
+        customer = get_customer_details(
+            lookup_email, session.clientPhone, lookup_id)
+
         customer_id = customer.get("Customer_ID") if customer else None
-        customer_name = customer.get("Customer_Name") if customer else session.clientName
+        customer_name = customer.get(
+            "Customer_Name") if customer else session.clientName
 
         if not customer:
-            print(f"⚠️ Guest Chat: Not registered. Chat NOT saved. (Name: {session.clientName})")
+            print(
+                f"⚠️ Guest Chat: Not registered. Chat NOT saved. (Name: {session.clientName})")
             return {
                 "status": "ignored",
                 "message": "Customer not registered. Chat not saved."

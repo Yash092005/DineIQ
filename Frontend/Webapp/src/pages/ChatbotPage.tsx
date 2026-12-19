@@ -4,8 +4,11 @@ import { ChatMessage } from "@/components/ChatMessage";
 import { ChatInput } from "@/components/ChatInput";
 import { SessionControls } from "@/components/SessionControls";
 import { useUser } from "@/contexts/UserContext";
+import { useCart } from "@/contexts/CartContext";
+import { api } from "@/api";
 import {
   ChatMessage as ChatMessageType,
+  ChatOrderDraftItem,
   ClientInfo,
   ChatSession,
   createSessionObject,
@@ -16,7 +19,16 @@ import { MessageSquare } from "lucide-react";
 
 const ChatbotPage = () => {
   const navigate = useNavigate();
-  const { isLoggedIn, guestName, phoneNumber, profile, authToken } = useUser();
+  const {
+    isLoggedIn,
+    guestName,
+    phoneNumber,
+    profile,
+    authToken,
+    tableNumber,
+  } = useUser();
+
+  const { items, addItem, updateQuantity, clearCart } = useCart();
   const { toast } = useToast();
 
   const [messages, setMessages] = useState<ChatMessageType[]>([]);
@@ -30,6 +42,8 @@ const ChatbotPage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentSession, setCurrentSession] = useState<ChatSession | null>(null);
   const [loading, setLoading] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
+  const [orderDraft, setOrderDraft] = useState<ChatOrderDraftItem[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Regex patterns
@@ -110,6 +124,12 @@ const ChatbotPage = () => {
     };
     setMessages(prev => [...prev, userMessage]);
 
+    // Handle explicit order confirmation
+    if (/^(yes|yes please|confirm|confirm order)$/i.test(content.trim()) && orderDraft.length > 0) {
+      await handleConfirmOrder();
+      return;
+    }
+
     // Extract client info if user is a guest (and get the immediate result)
     let currentClient = clientInfo;
     if (!isLoggedIn) {
@@ -117,24 +137,33 @@ const ChatbotPage = () => {
     }
 
     setLoading(true);
+    setIsTyping(true);
     try {
       const API_URL = import.meta.env.VITE_API_URL;
       const response = await fetch(`${API_URL}/chatbot/llm-chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify({
           chatHistory: messages.map(msg => ({ role: msg.role, text: msg.content })),
           userMessage: content,
           clientName: currentClient.name || "Guest",
           clientId: currentClient.id || null,
           clientEmail: currentClient.email || null,
-          clientPhone: currentClient.phone || null
+          clientPhone: currentClient.phone || null,
+          tableNumber: tableNumber || null
         })
       });
 
       if (!response.ok) throw new Error("Failed AI response");
 
       const data = await response.json();
+      if (Array.isArray(data.order_draft) && data.order_draft.length > 0) {
+        setOrderDraft(data.order_draft);
+      }
+
       const aiMessage: ChatMessageType = {
         id: `msg-ai-${Date.now()}`,
         role: 'ai',
@@ -153,6 +182,7 @@ const ChatbotPage = () => {
       console.error(error);
     } finally {
       setLoading(false);
+      setIsTyping(false);
     }
   };
 
@@ -241,6 +271,61 @@ const ChatbotPage = () => {
     resetChat();
   };
 
+  const handleConfirmOrder = async () => {
+    if (!orderDraft.length) return;
+
+    if (!tableNumber) {
+      toast({
+        title: "Table number required",
+        description: "Please provide your table number before ordering.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Confirm your order of ${orderDraft.length} item(s) for Table ${tableNumber}?`
+    );
+
+    if (!confirmed) return;
+
+    setLoading(true);
+
+    try {
+      const result = await api.placeOrder({
+        customer_email: clientInfo.email || "",
+        cart_items: orderDraft.map(item => ({
+          Item_ID: item.item_id,
+          name: item.name,
+          quantity: item.quantity,
+        })),
+        table_number: tableNumber,
+        payment_method: "CASH",
+        idempotency_key: crypto.randomUUID(),
+      });
+
+      if (result?.status !== "success") {
+        throw new Error(result?.detail || "Order placement failed");
+      }
+
+      toast({
+        title: "Order placed successfully!",
+        description: `Order ID: ${result.order_id}`,
+      });
+
+      setOrderDraft([]);
+    } catch (error) {
+      toast({
+        title: "Order failed",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+
+    }
+  };
+
   return (
     <div className="flex flex-col h-screen bg-background">
       <div className="p-4">
@@ -279,6 +364,67 @@ const ChatbotPage = () => {
           {messages.map(msg => (
             <ChatMessage key={msg.id} message={msg} onSend={handleSendMessage} />
           ))}
+
+          {isTyping && (
+            <div className="flex items-center gap-3 px-4 py-3 my-3 rounded-xl bg-muted/60 w-fit animate-in fade-in duration-300">
+              <span className="text-sm text-muted-foreground">
+                AI Assistant is typing
+              </span>
+              <span className="flex gap-1">
+                <span className="w-2 h-2 rounded-full bg-primary animate-bounce [animation-delay:0ms]" />
+                <span className="w-2 h-2 rounded-full bg-primary animate-bounce [animation-delay:150ms]" />
+                <span className="w-2 h-2 rounded-full bg-primary animate-bounce [animation-delay:300ms]" />
+              </span>
+            </div>
+          )}
+
+          {orderDraft.length > 0 && (
+            <div className="my-4 rounded-xl border border-border bg-card p-4 shadow-sm">
+              <h2 className="text-lg font-semibold mb-3">
+                Your Order Summary 🍽️
+              </h2>
+
+              {orderDraft.map(item => (
+                <div
+                  key={item.item_id}
+                  className="flex justify-between gap-4 py-2 border-b border-border"
+                >
+                  <div>
+                    <p className="font-medium">{item.name}</p>
+                    <p className="text-sm text-muted-foreground">
+                      KSh{item.unit_price} × {item.quantity}
+                    </p>
+                  </div>
+
+                  <p className="font-medium">
+                    KSh{item.unit_price * item.quantity}
+                  </p>
+                </div>
+              ))}
+
+              <div className="flex justify-between font-semibold mt-4">
+                <span>Subtotal</span>
+                <span>
+                  KSh{orderDraft.reduce(
+                    (total, item) => total + item.unit_price * item.quantity,
+                    0
+                  )}
+                </span>
+              </div>
+
+              <p className="text-sm text-muted-foreground mt-2">
+                Table Number: {tableNumber || "Not provided"}
+              </p>
+              <button
+                onClick={handleConfirmOrder}
+                disabled={loading || !tableNumber}
+                className="w-full mt-4 py-3 rounded-xl bg-primary text-primary-foreground font-semibold disabled:opacity-50"
+              >
+                {loading ? "Placing Order..." : "Confirm & Place Order"}
+              </button>
+            </div>
+          )}
+
           <div ref={messagesEndRef} />
         </div>
       </div>

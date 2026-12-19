@@ -5,6 +5,89 @@ import { useCart } from "@/contexts/CartContext";
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 
+
+function renderInlineText(text: string, keyPrefix: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`)/g);
+
+  return parts.map((part, index) => {
+    if (
+      (part.startsWith("**") && part.endsWith("**")) ||
+      (part.startsWith("__") && part.endsWith("__"))
+    ) {
+      return (
+        <strong key={`${keyPrefix}-${index}`} className="font-bold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={`${keyPrefix}-${index}`}
+          className="rounded bg-gray-100 px-1 py-0.5 text-xs font-mono"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+
+    return <span key={`${keyPrefix}-${index}`}>{part}</span>;
+  });
+}
+
+function FormattedMessage({ content }: { content: string }) {
+  const lines = content.split(/\r?\n/);
+
+  return (
+    <div className="space-y-2 break-words">
+      {lines.map((line, index) => {
+        const trimmed = line.trim();
+
+        if (!trimmed) return <div key={index} className="h-1" />;
+
+        const heading = trimmed.match(/^(#{1,3})\s+(.+)$/);
+        if (heading) {
+          return (
+            <h3 key={index} className="font-bold text-base mt-2">
+              {renderInlineText(heading[2], `heading-${index}`)}
+            </h3>
+          );
+        }
+
+        const bullet = trimmed.match(/^[-*•]\s+(.+)$/);
+        if (bullet) {
+          return (
+            <div key={index} className="flex gap-2 pl-1">
+              <span className="text-primary">•</span>
+              <span>{renderInlineText(bullet[1], `bullet-${index}`)}</span>
+            </div>
+          );
+        }
+
+        const numbered = trimmed.match(/^\d+[.)]\s+(.+)$/);
+        if (numbered) {
+          return (
+            <div key={index} className="flex gap-2 pl-1">
+              <span className="font-semibold text-primary">
+                {trimmed.match(/^\d+/)?.[0]}.
+              </span>
+              <span>{renderInlineText(numbered[1], `number-${index}`)}</span>
+            </div>
+          );
+        }
+
+        return (
+          <p key={index}>
+            {renderInlineText(trimmed, `line-${index}`)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+
 interface ChatMessageProps {
   message: ChatMessageType;
   onSend?: (text: string) => void;
@@ -54,7 +137,7 @@ export function ChatMessage({ message, onSend }: ChatMessageProps) {
               : "bg-primary text-white rounded-tr-sm shadow-md"
           )}
         >
-          <p className="whitespace-pre-wrap break-words font-medium">{message.content}</p>
+          <FormattedMessage content={message.content} />
           <span className={cn(
             "text-[10px] mt-1.5 block opacity-0 group-hover:opacity-60 transition-opacity absolute -bottom-5 min-w-max",
             isAI ? "left-0 text-gray-400" : "right-0 text-gray-400"
@@ -133,7 +216,7 @@ function ComboCard({ combo }: { combo: ChatCombo }) {
       category: "Combos",
       isCombo: true,
       // Encode each ingredient: "ItemID||ItemName||Price" — order.py decodes this
-      comboItems: combo.items.map(i => `${i.item_id || i.itemId || ""}||${i.name}||${i.price}`),
+      comboItems: combo.items.map(i => `${i.item_id || ""}||${i.name}||${i.price}`),
       rating: 4.8,
       ratingCount: 100,
     } as any);

@@ -13,6 +13,13 @@ export interface ChatCombo {
   savings?: number;
 }
 
+export interface ChatOrderDraftItem {
+  item_id: string;
+  name: string;
+  quantity: number;
+  unit_price: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'ai' | 'user';
