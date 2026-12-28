@@ -4,6 +4,7 @@
 # Library and Packages Import
 # ---------------------------------------------------------
 from agents.menu import get_menu_agent
+from routes.order import MAX_ITEM_QUANTITY
 from services.security import assert_email_owner_or_staff, get_current_user, get_optional_user, STAFF_ROLES
 from services.dependencies import sheets as sheets_client, groq_chatbot as groq_client, sqlite_db
 import os
@@ -103,6 +104,13 @@ class ComboData(BaseModel):
     savings: float = 0.0
 
 
+class OrderDraftItem(BaseModel):
+    item_id: str
+    name: str
+    quantity: int
+    unit_price: float
+
+
 class ChatRequest(BaseModel):
     chatHistory: list[FrontendChatItem]
     userMessage: str
@@ -111,13 +119,7 @@ class ChatRequest(BaseModel):
     clientEmail: str | None = None
     clientPhone: str | None = None
     tableNumber: str | None = None
-
-
-class OrderDraftItem(BaseModel):
-    item_id: str
-    name: str
-    quantity: int
-    unit_price: float
+    currentOrderDraft: list[OrderDraftItem] | None = None
 
 
 class ChatResponse(BaseModel):
@@ -125,6 +127,7 @@ class ChatResponse(BaseModel):
     combos: list[ComboData] = []
     order_draft: list[OrderDraftItem] = []
     requires_confirmation: bool = False
+    order_draft_updated: bool = False
 
 
 class ChatSession(BaseModel):
@@ -387,15 +390,78 @@ def generate_structured_combos(menu: list[dict], menu_text: str, user_request: s
         return []
 
 
-def generate_order_draft(menu: list[dict], user_request: str) -> list[dict]:
-    """Extract requested items and quantities using verified menu IDs."""
+_EXPLICIT_CANCEL_RE = re.compile(
+    r"^(?:(?:please|just|actually|ok|okay)\s+)*"
+    r"(?:"
+    r"(?:cancel|clear|empty|discard|delete|drop)\s+(?:my\s+|the\s+|this\s+)?(?:order|draft|cart|everything|all(?:\s+items)?)"
+    r"|remove\s+(?:everything|all(?:\s+items)?(?:\s+from\s+(?:my\s+|the\s+)?(?:order|draft|cart))?)"
+    r"|never\s?mind(?:\s+(?:my|the|this))?\s+(?:order|draft|cart)"
+    r")"
+    r"(?:\s+please)?[.!?]*$",
+    re.IGNORECASE,
+)
 
+
+def _is_explicit_order_cancellation(user_request: str) -> bool:
+    """Return True only when user_request explicitly cancels/clears the entire order."""
+    return bool(_EXPLICIT_CANCEL_RE.match((user_request or "").strip()))
+
+
+def _sanitize_current_draft(
+    current_draft: list | None, valid_menu: dict[str, dict]
+) -> list[dict]:
+    """Re-validate an existing draft against the current authoritative menu."""
+    if not current_draft:
+        return []
+    sanitized: list[dict] = []
+    for entry in current_draft:
+        if isinstance(entry, BaseModel):
+            raw = entry.model_dump()
+        elif isinstance(entry, dict):
+            raw = entry
+        else:
+            continue
+        item_id = str(raw.get("item_id", "")).strip()
+        qty = raw.get("quantity")
+        item = valid_menu.get(item_id)
+        if (
+            not item
+            or isinstance(qty, bool)
+            or not isinstance(qty, int)
+            or qty < 1
+        ):
+            continue
+        sanitized.append({
+            "item_id": item_id,
+            "name": item["name"],
+            "quantity": min(qty, MAX_ITEM_QUANTITY),
+            "unit_price": float(item["price"]),
+        })
+    return sanitized
+
+
+def update_order_draft(
+    menu: list[dict],
+    user_request: str,
+    chat_history: list[FrontendChatItem] | None = None,
+    current_draft: list | None = None,
+) -> tuple[list[dict], list[dict], bool]:
+    """
+    Safely compute an updated multi-turn order draft.
+    Returns (draft_items, capped_items, updated).
+    On Groq failure, timeout, or malformed/all-invalid output, preserves
+    the validated current_draft and returns updated=False.
+    """
     valid_menu = {
         str(item.get("id", "")).strip(): item
         for item in menu
         if str(item.get("id", "")).strip()
         and float(item.get("price") or 0) > 0
     }
+    sanitized_current = _sanitize_current_draft(current_draft, valid_menu)
+
+    if not valid_menu:
+        return sanitized_current, [], False
 
     menu_options = "\n".join(
         f"ID: {item_id} | Name: {item.get('name')} | "
@@ -403,24 +469,49 @@ def generate_order_draft(menu: list[dict], user_request: str) -> list[dict]:
         for item_id, item in valid_menu.items()
     )
 
+    if sanitized_current:
+        draft_text = "\n".join(
+            f"ID: {d['item_id']} | Name: {d['name']} | Quantity: {d['quantity']}"
+            for d in sanitized_current
+        )
+    else:
+        draft_text = "None"
+
+    recent_history = (chat_history or [])[-4:]
+    if recent_history:
+        history_text = "\n".join(
+            f"{'User' if h.role == 'user' else 'Assistant'}: {h.text}"
+            for h in recent_history
+        )
+    else:
+        history_text = "None"
+
     prompt = f"""
 You are an order extraction assistant.
 
-Extract only the food items explicitly requested by the customer.
+Maintain the COMPLETE updated order draft based on the customer's latest message,
+the current order draft, and recent conversation context.
 
 AVAILABLE MENU:
 {menu_options}
 
-CUSTOMER REQUEST:
+CURRENT ORDER DRAFT:
+{draft_text}
+
+RECENT CONVERSATION:
+{history_text}
+
+LATEST CUSTOMER REQUEST:
 {user_request}
 
 RULES:
-- Return ONLY a valid JSON array.
+- Return ONLY a valid JSON array representing the FULL updated order draft.
 - Each entry must contain item_id and quantity.
+- Support adding new items (keep existing items), changing quantities, and removing items.
 - Use only IDs from the AVAILABLE MENU.
-- Quantity must be an integer greater than zero.
+- Quantity must be an integer between 1 and {MAX_ITEM_QUANTITY}.
 - Do not invent items or IDs.
-- If no clear menu item is requested, return [].
+- If the customer explicitly cancels or removes all items, return [].
 
 Example:
 [{{"item_id": "DEMO_001", "quantity": 2}}]
@@ -428,20 +519,32 @@ Example:
 
     try:
         raw = groq_client.call_groq_with_retry(prompt)
-        clean = re.sub(r"```(?:json)?", "", raw or "").strip().strip("`")
+        if raw is None:
+            return sanitized_current, [], False
+
+        clean = re.sub(r"```(?:json)?", "", raw).strip().strip("`")
         start = clean.find("[")
         end = clean.rfind("]") + 1
 
         if start == -1 or end <= start:
-            return []
+            return sanitized_current, [], False
 
         extracted = json.loads(clean[start:end])
         if not isinstance(extracted, list):
-            return []
+            return sanitized_current, [], False
+
+        # Clear draft only on explicit cancellation intent; ambiguous [] preserves current draft
+        if len(extracted) == 0:
+            if _is_explicit_order_cancellation(user_request):
+                return [], [], True
+            return sanitized_current, [], False
 
         draft = {}
+        requested_totals: dict[str, int] = {}
 
         for entry in extracted:
+            if not isinstance(entry, dict):
+                continue
             item_id = str(entry.get("item_id", "")).strip()
             item = valid_menu.get(item_id)
 
@@ -452,9 +555,11 @@ Example:
                 or isinstance(quantity, bool)
                 or not isinstance(quantity, int)
                 or quantity < 1
-                or quantity > 100
+                or quantity > MAX_ITEM_QUANTITY
             ):
                 continue
+
+            requested_totals[item_id] = requested_totals.get(item_id, 0) + quantity
 
             if item_id not in draft:
                 draft[item_id] = {
@@ -464,13 +569,52 @@ Example:
                     "unit_price": float(item["price"]),
                 }
 
-            draft[item_id]["quantity"] += quantity
+            merged_qty = draft[item_id]["quantity"] + quantity
+            draft[item_id]["quantity"] = min(merged_qty, MAX_ITEM_QUANTITY)
 
-        return list(draft.values())
+        # If every item in a non-empty response was invalid/unknown, preserve old draft
+        if not draft:
+            return sanitized_current, [], False
+
+        capped_items = [
+            {
+                "item_id": item_id,
+                "name": entry["name"],
+                "requested": requested_totals[item_id],
+                "capped_to": MAX_ITEM_QUANTITY,
+            }
+            for item_id, entry in draft.items()
+            if requested_totals[item_id] > MAX_ITEM_QUANTITY
+        ]
+
+        return list(draft.values()), capped_items, True
 
     except Exception as e:
         print(f"Order extraction error: {e}")
-        return []
+        return sanitized_current, [], False
+
+
+def generate_order_draft_with_warnings(
+    menu: list[dict],
+    user_request: str,
+    chat_history: list[FrontendChatItem] | None = None,
+    current_draft: list | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """
+    Extract requested items and quantities using verified menu IDs.
+    Returns (draft_items, capped_items) where capped_items lists any item whose
+    merged quantity exceeded MAX_ITEM_QUANTITY and was capped.
+    """
+    draft_items, capped_items, _ = update_order_draft(
+        menu, user_request, chat_history=chat_history, current_draft=current_draft
+    )
+    return draft_items, capped_items
+
+
+def generate_order_draft(menu: list[dict], user_request: str) -> list[dict]:
+    """Extract requested items and quantities using verified menu IDs."""
+    draft_items, _ = generate_order_draft_with_warnings(menu, user_request)
+    return draft_items
 # ---------------------------------------------------------
 # Helper: Find customer in Customer_Auth
 # ---------------------------------------------------------
@@ -612,8 +756,15 @@ async def llm_chat(
             except Exception as e:
                 print(f"❌ Menu fetch error: {e}")
 
-        # 4️⃣ Build final prompt
-        enhanced_system_prompt = f"{SYSTEM_PROMPT}\n\nCURRENT USER CONTEXT:\n{user_context_instruction}"
+        # Build final prompt
+        if req.tableNumber:
+            user_context_instruction += (f"\nAssigned Table Number: {req.tableNumber}."
+                                         "\nINSTRUCTION: This table number is already known. Do NOT ask the user for it again."
+                                         )
+
+        enhanced_system_prompt = (
+            f"{SYSTEM_PROMPT}\n\nCURRENT USER CONTEXT:\n{user_context_instruction}"
+        )
 
         reply_prompt = build_prompt(
             req.chatHistory,
@@ -627,6 +778,7 @@ async def llm_chat(
         print("🚀 Starting Groq calls...")
         structured_combos = []
         structured_order_draft = []
+        order_draft_updated = False
 
         if action == "suggest_combos" and menu_text:
             structured_combos, ai_reply = await asyncio.gather(
@@ -640,15 +792,27 @@ async def llm_chat(
             )
 
         elif action == "order" and menu:
-            structured_order_draft, ai_reply = await asyncio.gather(
+            (structured_order_draft, capped_items, order_draft_updated), ai_reply = await asyncio.gather(
                 asyncio.to_thread(
-                    generate_order_draft,
-                    menu, req.userMessage
+                    update_order_draft,
+                    menu,
+                    req.userMessage,
+                    req.chatHistory,
+                    req.currentOrderDraft,
                 ),
                 asyncio.to_thread(
                     groq_client.call_groq_with_retry, reply_prompt
                 ),
             )
+            if capped_items and ai_reply:
+                note_lines = [
+                    f"- {c['name']}: requested {c['requested']}, capped at the maximum of {c['capped_to']} per item."
+                    for c in capped_items
+                ]
+                ai_reply = (
+                    f"{ai_reply}\n\nNote: Quantities were adjusted to stay within our order limit:\n"
+                    + "\n".join(note_lines)
+                )
 
         else:
             ai_reply = await asyncio.to_thread(
@@ -667,6 +831,7 @@ async def llm_chat(
                 OrderDraftItem(**item) for item in structured_order_draft
             ] if structured_order_draft else [],
             requires_confirmation=bool(structured_order_draft),
+            order_draft_updated=order_draft_updated,
         )
 
     except Exception as e:

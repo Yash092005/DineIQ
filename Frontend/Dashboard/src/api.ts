@@ -5,9 +5,16 @@ const authenticatedFetch = async (
     url: string,
     options: RequestInit = {}
 ) => {
-    const raw = localStorage.getItem("dineiq_staff");
-    const staff = raw ? JSON.parse(raw) : null;
-    const token = staff?.accessToken;
+    let token: string | null = null;
+    try {
+        const raw = localStorage.getItem("dineiq_staff");
+        const staff = raw ? JSON.parse(raw) : null;
+        token = typeof staff?.accessToken === "string" && staff.accessToken.trim()
+            ? staff.accessToken
+            : null;
+    } catch {
+        token = null;
+    }
 
     const headers = new Headers(options.headers);
 
@@ -138,7 +145,7 @@ export const staffLogin = async (payload: { method: "email" | "phone"; value: st
     return res.json();
 };
 
-export const staffVerifyOtp = async (payload: { email: string; otp: string }) => {
+export const staffVerifyOtp = async (payload: { email?: string; phone?: string; otp: string }) => {
     const res = await fetch(`${API_BASE_URL}/auth/staff/verify-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

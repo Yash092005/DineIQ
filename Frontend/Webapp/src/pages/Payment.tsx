@@ -141,7 +141,7 @@ const PageStyle = () => (
 const Payment = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, refreshOrders } = useUser();
+  const { user, refreshOrders, tableNumber: userTableNumber } = useUser();
   const { clearCart } = useCart();
 
   // Receive data from cart
@@ -156,7 +156,7 @@ const Payment = () => {
     instructions = "",
     tableNumber: stateTable = ""
   } = location.state || {};
-  const currentTable = stateTable || useUser().tableNumber;
+  const currentTable = stateTable || userTableNumber;
 
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [loading, setLoading] = useState(false);

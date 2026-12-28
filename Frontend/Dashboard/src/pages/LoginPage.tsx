@@ -26,10 +26,11 @@ export default function LoginPage() {
   const [phone, setPhone] = useState("");
   const [role, setRole] = useState<string>("staff");
 
-  // OTP state (only used for email login and register)
+  // OTP state
   const [otp, setOtp] = useState("");
   const [pendingName, setPendingName] = useState("");
   const [pendingEmail, setPendingEmail] = useState("");
+  const [pendingPhone, setPendingPhone] = useState("");
 
   const resetForm = () => {
     setStep("credentials");
@@ -37,6 +38,7 @@ export default function LoginPage() {
     setError("");
     setPendingName("");
     setPendingEmail("");
+    setPendingPhone("");
   };
 
   const handleTabSwitch = (t: Tab) => {
@@ -68,24 +70,26 @@ export default function LoginPage() {
         const res = await staffLogin({ method: "email", value: email });
 
         if (res.status === "not_found" || res.status === "error") {
-          setError(res.message || "Account not found. Please register first.");
+          setError(res.message || "Unable to send OTP. Please try again.");
           return;
         }
 
-        setPendingName(res.name || "");
+        setPendingName("");
         setPendingEmail(email);
+        setPendingPhone("");
         setStep("otp");
 
       } else {
         const res = await staffLogin({ method: "phone", value: phone });
 
         if (res.status === "not_found" || res.status === "error") {
-          setError(res.message || "Account not found. Please contact administrator.");
+          setError(res.message || "Unable to send OTP. Please try again.");
           return;
         }
 
-        setPendingName(res.name || "");
-        setPendingEmail(res.email || "");
+        setPendingName("");
+        setPendingEmail("");
+        setPendingPhone(phone);
         setStep("otp");
       }
     } catch (err: any) {
@@ -101,7 +105,10 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const res = await staffVerifyOtp({ email: pendingEmail, otp });
+      const verifyPayload = pendingPhone
+        ? { phone: pendingPhone, otp }
+        : { email: pendingEmail, otp };
+      const res = await staffVerifyOtp(verifyPayload);
 
       if (res.status === "error") {
         setError(res.message);
@@ -159,7 +166,15 @@ export default function LoginPage() {
                   {pendingName ? `Welcome, ${pendingName}!` : "Check your inbox"}
                 </h2>
                 <p className="text-sm text-muted-foreground mt-1">
-                  We sent a 6-digit OTP to <span className="font-medium text-foreground">{activeEmail}</span>.<br />
+                  {activeEmail ? (
+                    <>
+                      We sent a 6-digit OTP to{" "}
+                      <span className="font-medium text-foreground">{activeEmail}</span>.
+                    </>
+                  ) : (
+                    "If an active account matches these details, we sent a 6-digit OTP to its registered email."
+                  )}
+                  <br />
                   It expires in 5 minutes.
                 </p>
               </div>

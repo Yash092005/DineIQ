@@ -17,6 +17,30 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { MessageSquare } from "lucide-react";
 
+type OrderSubmissionPayload = {
+  readonly customer_email: string;
+  readonly cart_items: readonly {
+    readonly Item_ID: string;
+    readonly name: string;
+    readonly quantity: number;
+  }[];
+  readonly table_number: string | number;
+  readonly payment_method: "CASH";
+  readonly idempotency_key: string;
+};
+
+function getOrderDraftFingerprint(
+  draft: ChatOrderDraftItem[],
+  customerEmail = "",
+  tableNumber: string | number = ""
+): string {
+  const itemsPart = [...draft]
+    .map(item => `${item.item_id}:${item.quantity}`)
+    .sort()
+    .join("|");
+  return `${itemsPart}::email=${customerEmail.trim().toLowerCase()}::table=${String(tableNumber).trim()}`;
+}
+
 const ChatbotPage = () => {
   const navigate = useNavigate();
   const {
@@ -44,7 +68,42 @@ const ChatbotPage = () => {
   const [loading, setLoading] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const [orderDraft, setOrderDraft] = useState<ChatOrderDraftItem[]>([]);
+  const draftIdempotencyKeyRef = useRef<string | null>(null);
+  const draftFingerprintRef = useRef<string>("");
+  const pendingSubmissionRef = useRef<{
+    fingerprint: string;
+    payload: OrderSubmissionPayload;
+  } | null>(null);
+  const draftGenerationRef = useRef(0);
+  const isConfirmingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const clearOrderDraftState = () => {
+    draftGenerationRef.current += 1;
+    draftIdempotencyKeyRef.current = null;
+    draftFingerprintRef.current = "";
+    pendingSubmissionRef.current = null;
+    setOrderDraft([]);
+  };
+
+  const applyOrderDraftUpdate = (nextDraft: ChatOrderDraftItem[]) => {
+    if (nextDraft.length === 0) {
+      clearOrderDraftState();
+      return;
+    }
+    const nextFingerprint = getOrderDraftFingerprint(
+      nextDraft,
+      clientInfo.email || "",
+      tableNumber || ""
+    );
+    if (!draftIdempotencyKeyRef.current || draftFingerprintRef.current !== nextFingerprint) {
+      draftGenerationRef.current += 1;
+      draftFingerprintRef.current = nextFingerprint;
+      draftIdempotencyKeyRef.current = crypto.randomUUID();
+      pendingSubmissionRef.current = null;
+    }
+    setOrderDraft(nextDraft);
+  };
 
   // Regex patterns
   const emailRegex = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
@@ -126,6 +185,9 @@ const ChatbotPage = () => {
 
     // Handle explicit order confirmation
     if (/^(yes|yes please|confirm|confirm order)$/i.test(content.trim()) && orderDraft.length > 0) {
+      if (isConfirmingRef.current || loading) {
+        return;
+      }
       await handleConfirmOrder();
       return;
     }
@@ -153,15 +215,16 @@ const ChatbotPage = () => {
           clientId: currentClient.id || null,
           clientEmail: currentClient.email || null,
           clientPhone: currentClient.phone || null,
-          tableNumber: tableNumber || null
+          tableNumber: tableNumber || null,
+          currentOrderDraft: orderDraft.length > 0 ? orderDraft : null
         })
       });
 
       if (!response.ok) throw new Error("Failed AI response");
 
       const data = await response.json();
-      if (Array.isArray(data.order_draft) && data.order_draft.length > 0) {
-        setOrderDraft(data.order_draft);
+      if (data.order_draft_updated) {
+        applyOrderDraftUpdate(Array.isArray(data.order_draft) ? data.order_draft : []);
       }
 
       const aiMessage: ChatMessageType = {
@@ -211,6 +274,7 @@ const ChatbotPage = () => {
     }
 
     setSessionStartTime(new Date());
+    clearOrderDraftState();
   };
 
   const handleStartNew = () => {
@@ -272,7 +336,7 @@ const ChatbotPage = () => {
   };
 
   const handleConfirmOrder = async () => {
-    if (!orderDraft.length) return;
+    if (!orderDraft.length || isConfirmingRef.current) return;
 
     if (!tableNumber) {
       toast({
@@ -283,37 +347,76 @@ const ChatbotPage = () => {
       return;
     }
 
-    const confirmed = window.confirm(
-      `Confirm your order of ${orderDraft.length} item(s) for Table ${tableNumber}?`
-    );
-
-    if (!confirmed) return;
-
+    isConfirmingRef.current = true;
     setLoading(true);
 
     try {
-      const result = await api.placeOrder({
-        customer_email: clientInfo.email || "",
-        cart_items: orderDraft.map(item => ({
-          Item_ID: item.item_id,
-          name: item.name,
-          quantity: item.quantity,
-        })),
-        table_number: tableNumber,
-        payment_method: "CASH",
-        idempotency_key: crypto.randomUUID(),
-      });
+      const confirmed = window.confirm(
+        `Confirm your order of ${orderDraft.length} item(s) for Table ${tableNumber}?`
+      );
+
+      if (!confirmed) return;
+
+      const currentEmail = clientInfo.email || "";
+      const currentFingerprint = getOrderDraftFingerprint(
+        orderDraft,
+        currentEmail,
+        tableNumber
+      );
+
+      let submissionPayload: OrderSubmissionPayload;
+      if (
+        pendingSubmissionRef.current &&
+        pendingSubmissionRef.current.fingerprint === currentFingerprint
+      ) {
+        // Retry of the exact same order: reuse the frozen immutable snapshot & key
+        submissionPayload = pendingSubmissionRef.current.payload;
+      } else {
+        if (!draftIdempotencyKeyRef.current || draftFingerprintRef.current !== currentFingerprint) {
+          draftGenerationRef.current += 1;
+          draftFingerprintRef.current = currentFingerprint;
+          draftIdempotencyKeyRef.current = crypto.randomUUID();
+        }
+        const frozenItems = Object.freeze(
+          orderDraft.map(item =>
+            Object.freeze({
+              Item_ID: item.item_id,
+              name: item.name,
+              quantity: item.quantity,
+            })
+          )
+        );
+        submissionPayload = Object.freeze({
+          customer_email: currentEmail,
+          cart_items: frozenItems,
+          table_number: tableNumber,
+          payment_method: "CASH" as const,
+          idempotency_key: draftIdempotencyKeyRef.current,
+        });
+        pendingSubmissionRef.current = {
+          fingerprint: currentFingerprint,
+          payload: submissionPayload,
+        };
+      }
+
+      const submissionGeneration = draftGenerationRef.current;
+      const result = await api.placeOrder(submissionPayload);
 
       if (result?.status !== "success") {
         throw new Error(result?.detail || "Order placement failed");
+      }
+
+      // Only clear if the draft was not replaced by a newer draft while in flight
+      if (draftGenerationRef.current === submissionGeneration) {
+        clearOrderDraftState();
+      } else if (pendingSubmissionRef.current?.payload.idempotency_key === submissionPayload.idempotency_key) {
+        pendingSubmissionRef.current = null;
       }
 
       toast({
         title: "Order placed successfully!",
         description: `Order ID: ${result.order_id}`,
       });
-
-      setOrderDraft([]);
     } catch (error) {
       toast({
         title: "Order failed",
@@ -321,8 +424,8 @@ const ChatbotPage = () => {
         variant: "destructive",
       });
     } finally {
+      isConfirmingRef.current = false;
       setLoading(false);
-
     }
   };
 

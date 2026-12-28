@@ -27,9 +27,20 @@ OTP_RESEND_COOLDOWN_SECONDS = int(
 MAX_OTP_ATTEMPTS = int(os.getenv("MAX_OTP_ATTEMPTS", "5"))
 OTP_RATE_LIMIT_MAX = int(os.getenv("OTP_RATE_LIMIT_MAX", "10"))
 OTP_RATE_LIMIT_WINDOW = int(os.getenv("OTP_RATE_LIMIT_WINDOW", "900"))
+OTP_RATE_LIMIT_MAX_BUCKETS = int(
+    os.getenv("OTP_RATE_LIMIT_MAX_BUCKETS", "10000"))
 
+_STAFF_LOGIN_UNIFORM_RESPONSE = {
+    "status": "otp_sent",
+    "message": "If an active account exists for these details, an OTP has been sent to the registered email.",
+}
+_INVALID_OR_EXPIRED_OTP_MSG = "Invalid or expired OTP"
+
+# Process-local in-memory rate-limit buckets (not shared across workers).
+# OTP hashes, expiry, attempt counters, and resend cooldown remain in SQLite.
 _otp_rate_lock = threading.Lock()
-_otp_rate_buckets: dict[str, list[int]] = defaultdict(list)
+_otp_rate_buckets: dict[str, list[int]] = {}
+_otp_rate_last_sweep = 0
 
 
 def _ensure_auth_columns():
@@ -52,15 +63,48 @@ def _ensure_auth_columns():
                 f"ALTER TABLE {tbl} ADD COLUMN otp_sent_at INTEGER DEFAULT 0")
 
 
+def _sweep_expired_rate_buckets_unlocked(cutoff: int) -> None:
+    """Remove expired timestamps and delete empty buckets."""
+    expired_keys = []
+    for k, timestamps in _otp_rate_buckets.items():
+        active = [ts for ts in timestamps if ts > cutoff]
+        if active:
+            _otp_rate_buckets[k] = active
+        else:
+            expired_keys.append(k)
+    for k in expired_keys:
+        del _otp_rate_buckets[k]
+
+
 def _check_otp_rate_limit(key: str):
+    """
+    Enforce a bounded, process-local sliding-window rate limit.
+    Sweeps expired buckets and refuses new keys when at capacity rather than
+    evicting active limits (preventing bypass-by-eviction).
+    Not distributed across multiple worker processes.
+    """
+    global _otp_rate_last_sweep
     now = int(time.time())
     cutoff = now - OTP_RATE_LIMIT_WINDOW
     with _otp_rate_lock:
-        recent = [ts for ts in _otp_rate_buckets[key] if ts > cutoff]
+        if (
+            now - _otp_rate_last_sweep >= OTP_RATE_LIMIT_WINDOW
+            or len(_otp_rate_buckets) >= OTP_RATE_LIMIT_MAX_BUCKETS
+        ):
+            _sweep_expired_rate_buckets_unlocked(cutoff)
+            _otp_rate_last_sweep = now
+
+        existing = _otp_rate_buckets.get(key)
+        recent = [ts for ts in existing if ts > cutoff] if existing else []
         if len(recent) >= OTP_RATE_LIMIT_MAX:
             _otp_rate_buckets[key] = recent
             raise HTTPException(
                 status_code=429, detail="Too many OTP requests. Please try again later.")
+
+        if key not in _otp_rate_buckets and len(_otp_rate_buckets) >= OTP_RATE_LIMIT_MAX_BUCKETS:
+            raise HTTPException(
+                status_code=429, detail="Too many OTP requests. Please try again later.")
+
         recent.append(now)
         _otp_rate_buckets[key] = recent
 
@@ -476,10 +520,8 @@ def staff_register(
 
 
 @auth_router.post("/staff/login")
-def staff_login(payload: dict):
+def staff_login(payload: dict, request: Request):
     try:
-        print(">>> /auth/staff/login HIT", payload)
-
         method = str(payload.get("method", "email")).strip().lower()
         value = str(payload.get("value", "")).strip()
 
@@ -487,82 +529,103 @@ def staff_login(payload: dict):
             raise HTTPException(
                 status_code=400, detail="Email or phone is required")
 
-        # ── EMAIL LOGIN (with OTP) ─────────────────────────────────────────────
-        if method == "email":
-            email = value.lower()
-            user = find_dashboard_user_by_email(email)
-            if not user:
-                return {"status": "not_found", "message": "No account found with this email."}
-            if not user.get("is_active"):
-                return {"status": "error", "message": "This account has been deactivated. Please contact an admin."}
-
-            otp = generate_otp()
-            save_otp_for_dashboard_user(email, otp)
-
-            gmail_client = GmailClient()
-            gmail_client.send_otp_email(email, otp)
-
-            return {"status": "otp_sent", "name": user["name"], "role": user["role"]}
-
-        # ── PHONE LOGIN (requires OTP sent to registered email) ───────────────
-        elif method == "phone":
-            user = find_dashboard_user_by_phone(value)
-            if not user:
-                return {"status": "not_found", "message": "No account found with this phone. Please contact administrator."}
-            if not user.get("is_active"):
-                return {"status": "error", "message": "This account has been deactivated. Please contact an admin."}
-
-            registered_email = (user.get("email") or "").strip().lower()
-            if not registered_email:
-                raise HTTPException(
-                    status_code=400,
-                    detail="No verified email associated with this account for OTP verification.",
-                )
-
-            otp = generate_otp()
-            save_otp_for_dashboard_user(registered_email, otp)
-
-            gmail_client = GmailClient()
-            gmail_client.send_otp_email(registered_email, otp)
-
-            return {
-                "status": "otp_sent",
-                "email": registered_email,
-                "name": user["name"],
-                "role": user["role"],
-            }
-
-        else:
+        if method not in ("email", "phone"):
             raise HTTPException(
                 status_code=400, detail="Invalid login method. Use 'email' or 'phone'.")
 
+        client_ip = request.client.host if request.client else "unknown"
+        _check_otp_rate_limit(f"staff_login:{client_ip}")
+        _check_otp_rate_limit(f"staff_{method}:{value.lower()}")
+
+        # ── EMAIL LOGIN (with OTP, non-disclosing) ─────────────────────────────
+        if method == "email":
+            email = value.lower()
+            user = find_dashboard_user_by_email(email)
+            if not user or not user.get("is_active"):
+                return _STAFF_LOGIN_UNIFORM_RESPONSE
+
+            otp = generate_otp()
+            try:
+                save_otp_for_dashboard_user(email, otp)
+            except HTTPException as exc:
+                # Mask resend cooldown so active accounts are indistinguishable
+                # from unknown/inactive accounts while still preventing duplicate sends.
+                if exc.status_code == 429:
+                    return _STAFF_LOGIN_UNIFORM_RESPONSE
+                raise
+
+            try:
+                gmail_client = GmailClient()
+                gmail_client.send_otp_email(email, otp)
+            except Exception:
+                print("⚠️ Staff OTP email delivery failed")
+
+            return _STAFF_LOGIN_UNIFORM_RESPONSE
+
+        # ── PHONE LOGIN (sends OTP to registered email, non-disclosing) ───────
+        else:
+            user = find_dashboard_user_by_phone(value)
+            if not user or not user.get("is_active"):
+                return _STAFF_LOGIN_UNIFORM_RESPONSE
+
+            registered_email = (user.get("email") or "").strip().lower()
+            if not registered_email:
+                return _STAFF_LOGIN_UNIFORM_RESPONSE
+
+            otp = generate_otp()
+            try:
+                save_otp_for_dashboard_user(registered_email, otp)
+            except HTTPException as exc:
+                # Mask resend cooldown so active accounts are indistinguishable
+                # from unknown/inactive accounts while still preventing duplicate sends.
+                if exc.status_code == 429:
+                    return _STAFF_LOGIN_UNIFORM_RESPONSE
+                raise
+
+            try:
+                gmail_client = GmailClient()
+                gmail_client.send_otp_email(registered_email, otp)
+            except Exception:
+                print("⚠️ Staff OTP email delivery failed")
+
+            return _STAFF_LOGIN_UNIFORM_RESPONSE
+
     except HTTPException:
         raise
-    except Exception as e:
-        print("STAFF LOGIN ERROR:", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Staff login request failed")
 
 
 @auth_router.post("/staff/verify-otp")
-def staff_verify_otp(payload: dict):
+def staff_verify_otp(payload: dict, request: Request):
     try:
-        print(">>> /auth/staff/verify-otp HIT")
-        email = str(payload.get("email", "")).strip().lower()
-        otp = str(payload.get("otp",   "")).strip()
+        email = str(payload.get("email") or "").strip().lower()
+        phone = str(payload.get("phone") or "").strip()
+        otp = str(payload.get("otp") or "").strip()
 
-        if not email or not otp:
+        if (not email and not phone) or not otp:
             raise HTTPException(
-                status_code=400, detail="Email and OTP are required")
+                status_code=400, detail="Email or phone and OTP are required")
 
-        result = verify_otp_for_dashboard_user(email, otp)
+        client_ip = request.client.host if request.client else "unknown"
+        identifier = email if email else f"phone:{phone}"
+        _check_otp_rate_limit(f"staff_verify:{client_ip}")
+        _check_otp_rate_limit(f"staff_verify_id:{identifier}")
+
+        result = verify_otp_for_dashboard_user(
+            email=email or None,
+            otp=otp,
+            phone=phone or None,
+        )
         if not result["ok"]:
             return {"status": "error", "message": result["message"]}
 
+        verified_email = result.get("email") or email
         access_token = create_access_token(
             subject=result["user_id"],
             role=result["role"],
             user_type=result["user_type"],
-            email=email,
+            email=verified_email,
             name=result.get("name") or "",
         )
 
@@ -572,13 +635,13 @@ def staff_verify_otp(payload: dict):
             "token_type": "bearer",
             "staff_id": result["user_id"],
             "name":     result["name"],
-            "email":    email,
+            "email":    verified_email,
             "role":     result["role"],
         }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="OTP verification failed")
 
 
 def generate_next_staff_id() -> str:
@@ -710,56 +773,85 @@ def save_otp_for_dashboard_user(email: str, otp: str, name=None, phone=None, rol
             })
 
 
-def verify_otp_for_dashboard_user(email: str, otp: str):
+def verify_otp_for_dashboard_user(
+    email: str | None = None,
+    otp: str = "",
+    phone: str | None = None,
+):
     entered_hash = sha256(otp)
     now = int(time.time())
-    email_clean = email.strip().lower()
 
-    user = find_dashboard_user_by_email(email_clean)
-    if not user:
-        return {"ok": False, "message": "Invalid or expired OTP"}
+    email_clean = email.strip().lower() if email else ""
+    phone_clean = str(phone).strip() if phone else ""
 
-    auth_table = "master_auth" if user["type"] == "master" else "staff_auth"
-    id_col = "master_id" if user["type"] == "master" else "staff_id"
-    user_table = "master" if user["type"] == "master" else "staff"
+    if not email_clean and not phone_clean:
+        return {"ok": False, "message": _INVALID_OR_EXPIRED_OTP_MSG}
 
-    row = sqlite_db.fetch_one(f"""
-        SELECT u.*, a.otp_hash, a.otp_expires_at, COALESCE(a.otp_attempts, 0) AS otp_attempts
-        FROM {user_table} u
-        LEFT JOIN {auth_table} a ON u.{id_col} = a.{id_col}
-        WHERE LOWER(u.email) = ?
-    """, (email_clean,))
+    # BEGIN IMMEDIATE transaction serializes concurrent OTP attempts and
+    # prevents the same valid OTP from being consumed more than once.
+    with sqlite_db.transaction():
+        if email_clean:
+            user = find_dashboard_user_by_email(email_clean)
+        else:
+            user = find_dashboard_user_by_phone(phone_clean)
 
-    if not row or not row.get("otp_hash"):
-        return {"ok": False, "message": "Invalid or expired OTP"}
-    if now > int(row.get("otp_expires_at", 0) or 0):
-        return {"ok": False, "message": "OTP expired"}
+        if not user or not user.get("is_active"):
+            return {"ok": False, "message": _INVALID_OR_EXPIRED_OTP_MSG}
 
-    attempts = int(row.get("otp_attempts") or 0)
-    if attempts >= MAX_OTP_ATTEMPTS:
-        sqlite_db.update(auth_table, {
-                         "otp_hash": "", "otp_expires_at": "", "otp_attempts": 0}, {id_col: user["id"]})
-        return {"ok": False, "message": "Too many failed OTP attempts. Please request a new OTP."}
+        auth_table = "master_auth" if user["type"] == "master" else "staff_auth"
+        id_col = "master_id" if user["type"] == "master" else "staff_id"
+        user_table = "master" if user["type"] == "master" else "staff"
 
-    if row.get("otp_hash") != entered_hash:
-        new_attempts = attempts + 1
-        if new_attempts >= MAX_OTP_ATTEMPTS:
-            sqlite_db.update(auth_table, {
-                             "otp_hash": "", "otp_expires_at": "", "otp_attempts": 0}, {id_col: user["id"]})
-            return {"ok": False, "message": "Too many failed OTP attempts. Please request a new OTP."}
-        sqlite_db.update(auth_table, {"otp_attempts": new_attempts}, {
-                         id_col: user["id"]})
-        return {"ok": False, "message": "Invalid OTP"}
+        row = sqlite_db.fetch_one(f"""
+            SELECT u.*, a.otp_hash, a.otp_expires_at, COALESCE(a.otp_attempts, 0) AS otp_attempts
+            FROM {user_table} u
+            LEFT JOIN {auth_table} a ON u.{id_col} = a.{id_col}
+            WHERE u.{id_col} = ?
+        """, (user["id"],))
 
-    now_str = time.strftime("%d/%m/%Y %H:%M:%S")
-    sqlite_db.update(user_table, {"last_login": now_str}, {id_col: user["id"]})
-    sqlite_db.update(auth_table, {
-                     "otp_hash": "", "otp_expires_at": "", "otp_attempts": 0}, {id_col: user["id"]})
+        if not row or not row.get("otp_hash"):
+            return {"ok": False, "message": _INVALID_OR_EXPIRED_OTP_MSG}
+        if now > int(row.get("otp_expires_at", 0) or 0):
+            return {"ok": False, "message": _INVALID_OR_EXPIRED_OTP_MSG}
 
-    return {
-        "ok":        True,
-        "user_id":   user["id"],
-        "user_type": user["type"],
-        "name":      row.get("name"),
-        "role":      "master" if user["type"] == "master" else row.get("role"),
-    }
+        attempts = int(row.get("otp_attempts") or 0)
+        if attempts >= MAX_OTP_ATTEMPTS:
+            sqlite_db.update(
+                auth_table,
+                {"otp_hash": "", "otp_expires_at": "", "otp_attempts": 0},
+                {id_col: user["id"]},
+            )
+            return {"ok": False, "message": _INVALID_OR_EXPIRED_OTP_MSG}
+
+        if row.get("otp_hash") != entered_hash:
+            new_attempts = attempts + 1
+            if new_attempts >= MAX_OTP_ATTEMPTS:
+                sqlite_db.update(
+                    auth_table,
+                    {"otp_hash": "", "otp_expires_at": "", "otp_attempts": 0},
+                    {id_col: user["id"]},
+                )
+            else:
+                sqlite_db.update(
+                    auth_table,
+                    {"otp_attempts": new_attempts},
+                    {id_col: user["id"]},
+                )
+            return {"ok": False, "message": _INVALID_OR_EXPIRED_OTP_MSG}
+
+        now_str = time.strftime("%d/%m/%Y %H:%M:%S")
+        sqlite_db.update(user_table, {"last_login": now_str}, {id_col: user["id"]})
+        sqlite_db.update(
+            auth_table,
+            {"otp_hash": "", "otp_expires_at": "", "otp_attempts": 0},
+            {id_col: user["id"]},
+        )
+
+        return {
+            "ok":        True,
+            "user_id":   user["id"],
+            "user_type": user["type"],
+            "email":     (row.get("email") or user.get("email") or "").strip().lower(),
+            "name":      row.get("name"),
+            "role":      "master" if user["type"] == "master" else row.get("role"),
+        }

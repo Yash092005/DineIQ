@@ -66,7 +66,12 @@ class TestStartupPhase2(unittest.TestCase):
                         r_staff = client.post(
                             "/auth/staff/login", json={"method": "email", "value": "nobody@test.com"})
                         self.assertEqual(r_staff.status_code, 200)
-                        self.assertEqual(r_staff.json()["status"], "not_found")
+                        staff_body = r_staff.json()
+                        self.assertEqual(staff_body["status"], "otp_sent")
+                        self.assertNotIn("email", staff_body)
+                        self.assertNotIn("name", staff_body)
+                        self.assertNotIn("role", staff_body)
+                        self.assertNotIn("access_token", staff_body)
 
                     # Verify kitchen columns exist after startup
                     order_cols = {r["name"] for r in sqlite_db.fetch_all(
