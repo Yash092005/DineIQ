@@ -6,17 +6,18 @@
 # CRITICAL: Import startup FIRST to decode credentials before any other imports
 # import startup  # This decodes Base64 credentials if on Render
 
-from contextlib import asynccontextmanager
+import os
 import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-import os
 from dotenv import load_dotenv
 
 # Load Env
 load_dotenv()
 
-# Import Routers
+# Import Routers and Services
 from routes.auth import auth_router, _ensure_auth_columns
 from routes.order import order_router, _ensure_order_columns
 from agents.menu import menu_router
@@ -28,15 +29,18 @@ from services.reviews import reviews_router
 from routes.dashboard import dashboard_router
 from routes.tickets import tickets_router
 from routes.kitchen import kitchen_router, _ensure_kitchen_columns
-from routes.order import _ensure_order_columns
 from services.dependencies import sqlite_db
 from config import GOOGLE_SHEETS_SYNC
+from sqliteDB.seed_demo_menu import seed_demo_menu
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 1. Initialize schema safely on brand-new DBs only (never mutates existing DBs)
     sqlite_db.ensure_schema()
+    if os.getenv("DINEIQ_AUTO_SEED_DEMO_MENU", "").strip().lower() in {"1", "true", "yes"}:
+        seed_result = seed_demo_menu(sqlite_db, only_if_empty=True)
+        print(f"[DEMO MENU] {seed_result}")
 
     # 2. Ensure kitchen, order, auth columns, and sync_outbox on existing/new DBs
     _ensure_kitchen_columns()
@@ -66,7 +70,8 @@ app = FastAPI(title="DineIQ Backend API", version="2.0", lifespan=lifespan)
 
 # CORS Configuration
 # Allow both production (Vercel) and development (localhost) origins
-allowed_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000,http://localhost:8080,http://localhost:8081").split(",")
+allowed_origins = os.getenv(
+    "ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000,http://localhost:8080,http://localhost:8081").split(",")
 print("🚀 ALLOWED_ORIGINS LOADED:", allowed_origins)
 app.add_middleware(
     CORSMiddleware,
@@ -86,12 +91,12 @@ app.include_router(auth_router, prefix="/auth", tags=["Authentication"])
 app.include_router(menu_router, prefix="/menu", tags=["Menu"])
 
 # Orders: Checkout, Place Order, Pricing Strategy
-app.include_router(order_router, tags=["Orders"]) 
+app.include_router(order_router, tags=["Orders"])
 # Note: order_router has /pricing-strategy at root level to match frontend
 
 # Recommendations: Upsell, Add-ons, Preferences
 # Frontend calls /item-addons at root, let's include it at root for compatibility
-app.include_router(recommendation_router, tags=["Recommendations"]) 
+app.include_router(recommendation_router, tags=["Recommendations"])
 
 # Chatbot: AI Chat
 app.include_router(chatbot_router, prefix="/chatbot", tags=["Chatbot"])
@@ -115,9 +120,6 @@ app.include_router(tickets_router, prefix="/tickets", tags=["Tickets"])
 app.include_router(kitchen_router, prefix="/kitchen", tags=["Kitchen"])
 
 
-
-
-
 # ---------------------------------------------------------
 # Health Check
 # ---------------------------------------------------------
@@ -125,9 +127,11 @@ app.include_router(kitchen_router, prefix="/kitchen", tags=["Kitchen"])
 def health():
     return {"status": "ok"}
 
+
 @app.get("/", tags=["Health"])
 def health_check():
     return {"status": "ok", "service": "DineIQ Backend", "version": "2.0"}
+
 
 if __name__ == "__main__":
     import uvicorn

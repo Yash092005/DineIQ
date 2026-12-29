@@ -3,6 +3,7 @@ import datetime
 from services.clean_nan import clean_nan
 from services.sqlite import validate_sql_identifier
 
+
 class DbCompat:
     def __init__(self, sqlite_db):
         self.sqlite_db = sqlite_db
@@ -10,20 +11,43 @@ class DbCompat:
     def read_sheet(self, sheet_name: str) -> pd.DataFrame:
         if sheet_name == "Menu":
             rows = self.sqlite_db.fetch_all("SELECT * FROM menu")
-            return pd.DataFrame([{
-                "Item_ID": r["item_id"],
-                "Item_Name": r["name"],
-                "Item_Category": r["category"],
-                "Base_Price": r["base_price"],
-                "Low_Cap_Price": r["low_cap_price"],
-                "High_Cap_Price": r["high_cap_price"],
-                "Current_Price": r["current_price"],
-                "Item_Description": r["description"],
-                "Description": r["description"],
-                "Is_Active": "ACTIVE" if str(r.get("is_active", "")).upper() in ["ACTIVE", "1", "TRUE", "YES"] else "INACTIVE",
-                # Note: schema.sql has no is_veg column, so it is strictly excluded.
-            } for r in rows])
-            
+            columns = [
+                "Item_ID",
+                "Item_Name",
+                "Item_Category",
+                "Base_Price",
+                "Low_Cap_Price",
+                "High_Cap_Price",
+                "Current_Price",
+                "Item_Description",
+                "Description",
+                "Is_Active",
+            ]
+
+            return pd.DataFrame(
+                [
+                    {
+                        "Item_ID": r["item_id"],
+                        "Item_Name": r["name"],
+                        "Item_Category": r["category"],
+                        "Base_Price": r["base_price"],
+                        "Low_Cap_Price": r["low_cap_price"],
+                        "High_Cap_Price": r["high_cap_price"],
+                        "Current_Price": r["current_price"],
+                        "Item_Description": r["description"],
+                        "Description": r["description"],
+                        "Is_Active": (
+                            "ACTIVE"
+                            if str(r.get("is_active", "")).upper()
+                            in ["ACTIVE", "1", "TRUE", "YES"]
+                            else "INACTIVE"
+                        ),
+                    }
+                    for r in rows
+                ],
+                columns=columns,
+            )
+
         elif sheet_name == "Orders":
             rows = self.sqlite_db.fetch_all("""
                 SELECT o.*, c.name as customer_name 
@@ -39,7 +63,7 @@ class DbCompat:
                 "Order_Status": r["status"],
                 "Table_Number": r["table_number"]
             } for r in rows])
-            
+
         elif sheet_name == "Order_Items":
             rows = self.sqlite_db.fetch_all("""
                 SELECT oi.*, m.name as item_name 
@@ -54,7 +78,7 @@ class DbCompat:
                 "Item_Quantity": r["quantity"],
                 "Item_Price": r["price"]
             } for r in rows])
-            
+
         elif sheet_name == "Customer_Insights":
             rows = self.sqlite_db.fetch_all("""
                 SELECT ci.*, c.name as customer_name 
@@ -71,7 +95,7 @@ class DbCompat:
                 "Attitude": r["attitude"],
                 "Customer_Score": r["customer_score"]
             } for r in rows])
-            
+
         elif sheet_name == "Customer_Auth":
             rows = self.sqlite_db.fetch_all("SELECT * FROM customers")
             return pd.DataFrame([{
@@ -85,7 +109,7 @@ class DbCompat:
                 "Creation_DateTime": r["created_at"],
                 "Last_Login_DateTime": r["last_login"]
             } for r in rows])
-            
+
         elif sheet_name == "Customer_Preferences":
             rows = self.sqlite_db.fetch_all("""
                 SELECT cp.*, c.name as customer_name, c.email as customer_email 
@@ -102,7 +126,7 @@ class DbCompat:
                 "Dessert_Preference": r["dessert_preference"],
                 "Timestamp": r["updated_at"]
             } for r in rows])
-            
+
         elif sheet_name == "Chats":
             rows = self.sqlite_db.fetch_all("""
                 SELECT ch.*, c.name as customer_name, c.phone as customer_phone, c.email as customer_email 
@@ -135,8 +159,10 @@ class DbCompat:
                 }
                 # Add template/timing fields
                 for i in range(1, 11):
-                    row_dict[f"Message_Template #{i}"] = r.get(f"message_template_{i}", "")
-                    row_dict[f"Message_Send_Timing #{i}"] = r.get(f"message_send_timing_{i}", "")
+                    row_dict[f"Message_Template #{i}"] = r.get(
+                        f"message_template_{i}", "")
+                    row_dict[f"Message_Send_Timing #{i}"] = r.get(
+                        f"message_send_timing_{i}", "")
                 res.append(row_dict)
             return pd.DataFrame(res)
 
@@ -181,7 +207,7 @@ class DbCompat:
                 "Internal_Comments": r["internal_comments"],
                 "Status": r["status"]
             } for r in rows])
-            
+
         elif sheet_name == "Staff":
             rows = self.sqlite_db.fetch_all("SELECT * FROM staff")
             return pd.DataFrame([{
@@ -194,18 +220,19 @@ class DbCompat:
                 "Creation_DateTime": r["created_at"],
                 "Last_Login_DateTime": r["last_login"]
             } for r in rows])
-            
+
         else:
             return pd.DataFrame()
-            
+
     def read_sheet_rows(self, sheet_name: str) -> list:
         return clean_nan(self.read_sheet(sheet_name))
-        
+
     def _update_or_insert(self, table: str, keys: dict, data: dict):
         safe_table = validate_sql_identifier(table)
         safe_keys = [validate_sql_identifier(k) for k in keys.keys()]
         where = " AND ".join([f"{k} = ?" for k in safe_keys])
-        row = self.sqlite_db.fetch_one(f"SELECT * FROM {safe_table} WHERE {where}", tuple(keys.values()))
+        row = self.sqlite_db.fetch_one(
+            f"SELECT * FROM {safe_table} WHERE {where}", tuple(keys.values()))
         if row:
             self.sqlite_db.update(table, data, keys)
         else:
@@ -216,59 +243,60 @@ class DbCompat:
     def update_sheet(self, sheet_name: str, new_df: pd.DataFrame, columns_to_update=None):
         if sheet_name == "Menu":
             for _, row in new_df.iterrows():
-                is_active = "ACTIVE" if str(row.get("Is_Active", "")).upper() in ["ACTIVE", "TRUE", "1", "YES"] else "INACTIVE"
-                
-                self._update_or_insert("menu", 
-                    {"item_id": row["Item_ID"]},
-                    {
-                        "name": row["Item_Name"], 
-                        "category": row.get("Item_Category", ""), 
-                        "base_price": row.get("Base_Price", 0.0),
-                        "low_cap_price": row.get("Low_Cap_Price", 0.0),
-                        "high_cap_price": row.get("High_Cap_Price", 0.0),
-                        "current_price": row.get("Current_Price", 0.0),
-                        "description": row.get("Item_Description", ""), 
-                        "is_active": is_active
-                    })
-                     
+                is_active = "ACTIVE" if str(row.get("Is_Active", "")).upper() in [
+                    "ACTIVE", "TRUE", "1", "YES"] else "INACTIVE"
+
+                self._update_or_insert("menu",
+                                       {"item_id": row["Item_ID"]},
+                                       {
+                                           "name": row["Item_Name"],
+                                           "category": row.get("Item_Category", ""),
+                                           "base_price": row.get("Base_Price", 0.0),
+                                           "low_cap_price": row.get("Low_Cap_Price", 0.0),
+                                           "high_cap_price": row.get("High_Cap_Price", 0.0),
+                                           "current_price": row.get("Current_Price", 0.0),
+                                           "description": row.get("Item_Description", ""),
+                                           "is_active": is_active
+                                       })
+
         elif sheet_name == "Customer_Insights":
             for _, row in new_df.iterrows():
                 self._update_or_insert("customer_insights",
-                    {"customer_id": row["Customer_ID"]},
-                    {
-                        "dietary": row.get("Dietary", ""),
-                        "favorites": row.get("Favorites", ""), 
-                        "aov": row.get("AOV", 0.0), 
-                        "frequency": row.get("Frequency", 0.0), 
-                        "attitude": row.get("Attitude", ""),
-                        "customer_score": row.get("Customer_Score", 0.0)
-                    })
-                     
+                                       {"customer_id": row["Customer_ID"]},
+                                       {
+                                           "dietary": row.get("Dietary", ""),
+                                           "favorites": row.get("Favorites", ""),
+                                           "aov": row.get("AOV", 0.0),
+                                           "frequency": row.get("Frequency", 0.0),
+                                           "attitude": row.get("Attitude", ""),
+                                           "customer_score": row.get("Customer_Score", 0.0)
+                                       })
+
         elif sheet_name == "Customer_Auth":
             for _, row in new_df.iterrows():
                 self._update_or_insert("customers",
-                    {"customer_id": row["Customer_ID"]},
-                    {"customer_category": row.get("Customer_Category", "")})
+                                       {"customer_id": row["Customer_ID"]},
+                                       {"customer_category": row.get("Customer_Category", "")})
 
         elif sheet_name == "Customer_Reviews":
             for _, row in new_df.iterrows():
                 self._update_or_insert("reviews",
-                    {"review_id": row["Review_ID"]},
-                    {
-                        "review_datetime": row.get("Review_Date_Time", ""),
-                        "food_quality": row.get("Food_Quality", 0),
-                        "service": row.get("Service", 0),
-                        "cleanliness": row.get("Cleanliness", 0),
-                        "value_for_money": row.get("Value_For_Money", 0),
-                        "overall_experience": row.get("Overall_Experience", 0),
-                        "comments": row.get("Additional_Comments", ""),
-                        "review_type": row.get("Review_Type", ""),
-                        "urgency": row.get("Urgency", ""),
-                        "assigned_to": row.get("Assigned_To", ""),
-                        "actions_needed": row.get("Actions_Needed", ""),
-                        "internal_comments": row.get("Internal_Comments", ""),
-                        "status": row.get("Status", "")
-                    })
+                                       {"review_id": row["Review_ID"]},
+                                       {
+                                           "review_datetime": row.get("Review_Date_Time", ""),
+                                           "food_quality": row.get("Food_Quality", 0),
+                                           "service": row.get("Service", 0),
+                                           "cleanliness": row.get("Cleanliness", 0),
+                                           "value_for_money": row.get("Value_For_Money", 0),
+                                           "overall_experience": row.get("Overall_Experience", 0),
+                                           "comments": row.get("Additional_Comments", ""),
+                                           "review_type": row.get("Review_Type", ""),
+                                           "urgency": row.get("Urgency", ""),
+                                           "assigned_to": row.get("Assigned_To", ""),
+                                           "actions_needed": row.get("Actions_Needed", ""),
+                                           "internal_comments": row.get("Internal_Comments", ""),
+                                           "status": row.get("Status", "")
+                                       })
 
         elif sheet_name == "Campaigns":
             for _, row in new_df.iterrows():
@@ -282,55 +310,58 @@ class DbCompat:
                     "status": row.get("Campaign_Status", "")
                 }
                 for i in range(1, 11):
-                    data[f"message_template_{i}"] = row.get(f"Message_Template #{i}", "")
-                    data[f"message_send_timing_{i}"] = row.get(f"Message_Send_Timing #{i}", "")
-                
-                self._update_or_insert("campaigns", {"campaign_id": row["Campaign_ID"]}, data)
+                    data[f"message_template_{i}"] = row.get(
+                        f"Message_Template #{i}", "")
+                    data[f"message_send_timing_{i}"] = row.get(
+                        f"Message_Send_Timing #{i}", "")
+
+                self._update_or_insert(
+                    "campaigns", {"campaign_id": row["Campaign_ID"]}, data)
 
     def append_row(self, sheet_name: str, new_row: list):
         if sheet_name == "Customer_Preferences":
-             self._update_or_insert(
-                 "customer_preferences",
-                 {"customer_id": new_row[0]},
-                 {
-                     "dietary_type": new_row[3] if len(new_row) > 3 else "",
-                     "preferred_soup": new_row[4] if len(new_row) > 4 else "",
-                     "favorite_bun": new_row[5] if len(new_row) > 5 else "",
-                     "dessert_preference": new_row[6] if len(new_row) > 6 else "",
-                     "updated_at": new_row[7] if len(new_row) > 7 else "",
-                 },
-             )
+            self._update_or_insert(
+                "customer_preferences",
+                {"customer_id": new_row[0]},
+                {
+                    "dietary_type": new_row[3] if len(new_row) > 3 else "",
+                    "preferred_soup": new_row[4] if len(new_row) > 4 else "",
+                    "favorite_bun": new_row[5] if len(new_row) > 5 else "",
+                    "dessert_preference": new_row[6] if len(new_row) > 6 else "",
+                    "updated_at": new_row[7] if len(new_row) > 7 else "",
+                },
+            )
         elif sheet_name == "Chats":
-             self.sqlite_db.insert("chats", {
-                 "chat_id": new_row[0],
-                 "customer_id": new_row[1],
-                 "chat_datetime": new_row[5] if len(new_row) > 5 else "",
-                 "session_text": new_row[6] if len(new_row) > 6 else ""
-             })
+            self.sqlite_db.insert("chats", {
+                "chat_id": new_row[0],
+                "customer_id": new_row[1],
+                "chat_datetime": new_row[5] if len(new_row) > 5 else "",
+                "session_text": new_row[6] if len(new_row) > 6 else ""
+            })
         elif sheet_name == "Customer_Activities":
-             self.sqlite_db.insert("customer_activities", {
-                 "customer_id": new_row[0],
-                 "activities": new_row[3] if len(new_row) > 3 else "",
-                 "created_at": new_row[4] if len(new_row) > 4 else ""
-             })
+            self.sqlite_db.insert("customer_activities", {
+                "customer_id": new_row[0],
+                "activities": new_row[3] if len(new_row) > 3 else "",
+                "created_at": new_row[4] if len(new_row) > 4 else ""
+            })
         elif sheet_name == "Customer_Reviews":
-             self.sqlite_db.insert("reviews", {
-                 "review_id": new_row[0],
-                 "customer_id": new_row[1] if len(new_row) > 1 else "",
-                 "review_datetime": new_row[4] if len(new_row) > 4 else "",
-                 "food_quality": new_row[5] if len(new_row) > 5 else 0,
-                 "service": new_row[6] if len(new_row) > 6 else 0,
-                 "cleanliness": new_row[7] if len(new_row) > 7 else 0,
-                 "value_for_money": new_row[8] if len(new_row) > 8 else 0,
-                 "overall_experience": new_row[9] if len(new_row) > 9 else 0,
-                 "comments": new_row[10] if len(new_row) > 10 else "",
-                 "review_type": new_row[11] if len(new_row) > 11 else "",
-                 "urgency": new_row[12] if len(new_row) > 12 else "",
-                 "assigned_to": new_row[13] if len(new_row) > 13 else "",
-                 "actions_needed": new_row[14] if len(new_row) > 14 else "",
-                 "internal_comments": new_row[15] if len(new_row) > 15 else "",
-                 "status": new_row[16] if len(new_row) > 16 else ""
-             })
+            self.sqlite_db.insert("reviews", {
+                "review_id": new_row[0],
+                "customer_id": new_row[1] if len(new_row) > 1 else "",
+                "review_datetime": new_row[4] if len(new_row) > 4 else "",
+                "food_quality": new_row[5] if len(new_row) > 5 else 0,
+                "service": new_row[6] if len(new_row) > 6 else 0,
+                "cleanliness": new_row[7] if len(new_row) > 7 else 0,
+                "value_for_money": new_row[8] if len(new_row) > 8 else 0,
+                "overall_experience": new_row[9] if len(new_row) > 9 else 0,
+                "comments": new_row[10] if len(new_row) > 10 else "",
+                "review_type": new_row[11] if len(new_row) > 11 else "",
+                "urgency": new_row[12] if len(new_row) > 12 else "",
+                "assigned_to": new_row[13] if len(new_row) > 13 else "",
+                "actions_needed": new_row[14] if len(new_row) > 14 else "",
+                "internal_comments": new_row[15] if len(new_row) > 15 else "",
+                "status": new_row[16] if len(new_row) > 16 else ""
+            })
 
     def invalidate_cache(self, sheet_name: str = None):
         # Stub to replace API cache invalider when used by SQLite wrapper
