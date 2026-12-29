@@ -1,130 +1,112 @@
-# DineIQ\Backend\services\email.py
 
-# ---------------------------------------------------------
-# Library and Packages Import
-# ---------------------------------------------------------
 import os
-import smtplib
-import ssl
 import time
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+import requests
 
 from config import SMTP_MAX_RETRIES, SMTP_TIMEOUT_SECONDS
-
-# ---------------------------------------------------------
-# Load environment variables from .env file
-# ---------------------------------------------------------
 from dotenv import load_dotenv
+
 load_dotenv()
 
 
-# ---------------------------------------------------------
-# Class definition for Gmail interactions
-# ---------------------------------------------------------
 class GmailClient:
+    """
+    Backward-compatible email client.
+    Uses Brevo Transactional Email API over HTTPS.
+    """
 
-    # -------------------------------------------------------------------
-    # 🔧 SETUP: Gmail SMTP (App Password)
-    # 
-    # Instead of OAuth, we use an App Password which works reliably on servers.
-    # 1. Go to Google Account -> Security -> 2-Step Verification
-    # 2. Scrolls to bottom -> App Passwords
-    # 3. Create new app name "DineIQ" -> Copy the 16-char password
-    # 4. Update .env with:
-    #    GMAIL_USER="your-email@gmail.com"
-    #    GMAIL_APP_PASSWORD="xxxx xxxx xxxx xxxx"
-    # -------------------------------------------------------------------
+    BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 
     def __init__(self):
-        """
-        Initialize GmailClient with credentials from environment variables.
-        """
-        self.gmail_user = os.getenv("GMAIL_USER")
-        self.gmail_app_password = os.getenv("GMAIL_APP_PASSWORD")
+        self.brevo_api_key = os.getenv("BREVO_API_KEY")
+        self.sender_email = os.getenv(
+            "SENDER_EMAIL") or os.getenv("GMAIL_USER")
+        self.sender_name = os.getenv("SENDER_NAME", "DineIQ")
 
-    # -------------------------------------------------------------------
-    # ✉️ Send Email
-    # -------------------------------------------------------------------
-    def send_email(
-        self,
-        to_email: str,
-        subject: str,
-        body: str,
-    ):
-        """
-        Send a plain-text email using Gmail SMTP with bounded timeout and
-        transient-only retry (never retries auth or validation errors).
-        """
-        if not self.gmail_user or not self.gmail_app_password:
-            print("❌ GMAIL_USER or GMAIL_APP_PASSWORD not set in .env")
-            raise ValueError("Gmail credentials not configured.")
+    def send_email(self, to_email: str, subject: str, body: str):
+        if not self.brevo_api_key:
+            raise ValueError("BREVO_API_KEY not configured.")
+
+        if not self.sender_email:
+            raise ValueError("SENDER_EMAIL not configured.")
 
         if not to_email or not str(to_email).strip():
             raise ValueError("Recipient email is required.")
 
-        # Create message container
-        msg = MIMEMultipart()
-        msg['From'] = self.gmail_user
-        msg['To'] = to_email
-        msg['Subject'] = subject
+        payload = {
+            "sender": {
+                "name": self.sender_name,
+                "email": self.sender_email,
+            },
+            "to": [{"email": str(to_email).strip()}],
+            "subject": subject,
+            "textContent": body,
+        }
 
-        # Attach body
-        msg.attach(MIMEText(body, 'plain'))
+        headers = {
+            "accept": "application/json",
+            "api-key": self.brevo_api_key,
+            "content-type": "application/json",
+        }
 
-        context = ssl.create_default_context()
         max_attempts = max(1, SMTP_MAX_RETRIES)
 
         for attempt in range(1, max_attempts + 1):
             try:
-                with smtplib.SMTP_SSL(
-                    "smtp.gmail.com",
-                    465,
-                    context=context,
+                response = requests.post(
+                    self.BREVO_API_URL,
+                    json=payload,
+                    headers=headers,
                     timeout=SMTP_TIMEOUT_SECONDS,
-                ) as server:
-                    server.login(self.gmail_user, self.gmail_app_password)
-                    server.sendmail(self.gmail_user, to_email, msg.as_string())
+                )
 
-                print(f"✅ Email sent to {to_email}")
-                return
-            except (
-                smtplib.SMTPAuthenticationError,
-                smtplib.SMTPRecipientsRefused,
-                smtplib.SMTPSenderRefused,
-                ValueError,
-            ) as e:
-                print(f"🔥 Permanent email failure: {e}")
+                if 200 <= response.status_code < 300:
+                    print(f"Email accepted by Brevo for {to_email}")
+                    if not response.content:
+                        return None
+                    try:
+                        return response.json()
+                    except ValueError:
+                        return None
+
+                if response.status_code in (400, 401, 403, 404, 422):
+                    raise ValueError(
+                        f"Brevo rejected email request "
+                        f"({response.status_code}): {response.text}"
+                    )
+
+                if response.status_code == 429 or response.status_code >= 500:
+                    raise requests.RequestException(
+                        f"Transient Brevo API error "
+                        f"({response.status_code}): {response.text}"
+                    )
+
+                raise RuntimeError(
+                    f"Brevo API request failed "
+                    f"({response.status_code}): {response.text}"
+                )
+
+            except (ValueError, RuntimeError):
                 raise
-            except (smtplib.SMTPServerDisconnected, TimeoutError, OSError) as e:
+
+            except (requests.Timeout, requests.ConnectionError,
+                    requests.RequestException) as exc:
                 if attempt < max_attempts:
-                    print(f"⚠️ Transient SMTP error (attempt {attempt}/{max_attempts}): {e}")
+                    print(
+                        f"Transient Brevo error "
+                        f"(attempt {attempt}/{max_attempts}): {exc}"
+                    )
                     time.sleep(1)
                 else:
-                    print(f"🔥 Failed to send email after {max_attempts} attempts: {e}")
+                    print(
+                        f"Brevo email delivery failed after "
+                        f"{max_attempts} attempts: {exc}"
+                    )
                     raise
-            except Exception as e:
-                print(f"🔥 Failed to send email: {e}")
-                raise
 
-    # -------------------------------------------------------------------
-    # 🔐 Send OTP (thin wrapper)
-    # -------------------------------------------------------------------
     def send_otp_email(self, to_email: str, otp: str):
-        self.send_email(
+        return self.send_email(
             to_email=to_email,
             subject="Your Login OTP",
             body=f"Your OTP is {otp}. Valid for 5 minutes.",
         )
-
-
-# test hook
-# if __name__ == "__main__":
-#     self = GmailClient()
-    
-#     self.init_service()
-
-#     self.send_otp_email(to_email="UmangHere@gmail.com", otp='123456')
-
-    
-

@@ -28,6 +28,9 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
             "GEMINI_API_KEY_COMMON": os.environ.get("GEMINI_API_KEY_COMMON"),
             "GEMINI_MODEL": os.environ.get("GEMINI_MODEL"),
             "GROQ_API_KEY": os.environ.get("GROQ_API_KEY"),
+            "BREVO_API_KEY": os.environ.get("BREVO_API_KEY"),
+            "SENDER_EMAIL": os.environ.get("SENDER_EMAIL"),
+            "SENDER_NAME": os.environ.get("SENDER_NAME"),
         }
         os.environ["DB_PATH"] = self.temp_db
         os.environ["JWT_SECRET"] = "test-only-ephemeral-jwt-secret-key-32bytes"
@@ -40,54 +43,79 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
                 os.environ[k] = v
         self.tmp_dir.cleanup()
 
-    def test_gmail_timeout_transient_retry_and_permanent_fail_fast(self):
+    def test_brevo_timeout_transient_retry_and_permanent_fail_fast(self):
         from services.email import GmailClient
         from config import SMTP_TIMEOUT_SECONDS
+        import requests
 
-        # Missing credentials fail immediately with ValueError
-        os.environ.pop("GMAIL_USER", None)
-        os.environ.pop("GMAIL_APP_PASSWORD", None)
+        # Missing Brevo credentials fail immediately
+        os.environ.pop("BREVO_API_KEY", None)
+        os.environ.pop("SENDER_EMAIL", None)
+
         cli_no_creds = GmailClient()
         with self.assertRaises(ValueError):
-            cli_no_creds.send_email("a@b.com", "Sub", "Body")
+            cli_no_creds.send_email("user@test.com", "OTP", "123456")
 
-        os.environ["GMAIL_USER"] = "sender@test.com"
-        os.environ["GMAIL_APP_PASSWORD"] = "app-pass"
+        # Configure test-only credentials
+        os.environ["BREVO_API_KEY"] = "test-brevo-key"
+        os.environ["SENDER_EMAIL"] = "sender@test.com"
+        os.environ["SENDER_NAME"] = "DineIQ"
+
         cli = GmailClient()
 
-        # Transient SMTPServerDisconnected retries once and succeeds, passing timeout
-        smtp_ctx = MagicMock()
-        server_ok = MagicMock()
-        smtp_ctx.__enter__.return_value = server_ok
+        # Successful API response
+        success_response = MagicMock()
+        success_response.status_code = 201
+        success_response.content = b'{"messageId":"test-message-id"}'
+        success_response.json.return_value = {
+            "messageId": "test-message-id"
+        }
+
+        with patch("services.email.requests.post", return_value=success_response) as mock_post:
+            result = cli.send_email("user@test.com", "OTP", "123456")
+
+            self.assertEqual(result["messageId"], "test-message-id")
+            mock_post.assert_called_once()
+
+            kwargs = mock_post.call_args.kwargs
+            self.assertEqual(kwargs["timeout"], SMTP_TIMEOUT_SECONDS)
+            self.assertEqual(kwargs["headers"]["api-key"], "test-brevo-key")
+            self.assertEqual(kwargs["json"]["to"][0]["email"], "user@test.com")
+
+        # Transient timeout retries once and succeeds
         calls = {"n": 0}
 
-        def _smtp_factory(host, port, context=None, timeout=None):
-            self.assertEqual(timeout, SMTP_TIMEOUT_SECONDS)
+        def _transient_then_success(*args, **kwargs):
+            self.assertEqual(kwargs["timeout"], SMTP_TIMEOUT_SECONDS)
             calls["n"] += 1
+
             if calls["n"] == 1:
-                raise smtplib.SMTPServerDisconnected("transient drop")
-            return smtp_ctx
+                raise requests.Timeout("temporary timeout")
 
-        with patch("services.email.smtplib.SMTP_SSL", side_effect=_smtp_factory), \
-             patch("services.email.time.sleep") as mock_sleep:
+            return success_response
+
+        with patch(
+            "services.email.requests.post",
+            side_effect=_transient_then_success,
+        ), patch("services.email.time.sleep") as mock_sleep:
             cli.send_email("user@test.com", "OTP", "123456")
+
             self.assertEqual(calls["n"], 2)
-            mock_sleep.assert_called_once()
-            server_ok.login.assert_called_once()
-            server_ok.sendmail.assert_called_once()
+            mock_sleep.assert_called_once_with(1)
 
-        # Permanent SMTPAuthenticationError fails immediately without retry/sleep
-        auth_fail_calls = {"n": 0}
+        # Permanent authentication failure must not retry
+        auth_response = MagicMock()
+        auth_response.status_code = 401
+        auth_response.text = "Unauthorized"
 
-        def _smtp_auth_fail(host, port, context=None, timeout=None):
-            auth_fail_calls["n"] += 1
-            raise smtplib.SMTPAuthenticationError(535, b"Bad credentials")
-
-        with patch("services.email.smtplib.SMTP_SSL", side_effect=_smtp_auth_fail), \
-             patch("services.email.time.sleep") as mock_sleep:
-            with self.assertRaises(smtplib.SMTPAuthenticationError):
+        with patch(
+            "services.email.requests.post",
+            return_value=auth_response,
+        ) as mock_post, patch("services.email.time.sleep") as mock_sleep:
+            with self.assertRaises(ValueError):
                 cli.send_email("user@test.com", "OTP", "123456")
-            self.assertEqual(auth_fail_calls["n"], 1)
+
+            mock_post.assert_called_once()
             mock_sleep.assert_not_called()
 
     def test_gemini_lazy_init_concurrency_signature_timeout_and_error_classification(self):
@@ -112,16 +140,19 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
         g_client = GeminiClient(api_key="fake-key", model_name="gemini-test")
         with patch.dict(sys.modules, {"google.generativeai": fake_genai}):
             with ThreadPoolExecutor(max_workers=8) as pool:
-                results = list(pool.map(lambda _: g_client.call_gemini("hi"), range(8)))
+                results = list(
+                    pool.map(lambda _: g_client.call_gemini("hi"), range(8)))
 
         self.assertEqual(fake_genai.configure.call_count, 1)
         self.assertEqual(fake_genai.GenerativeModel.call_count, 1)
-        self.assertTrue(all(f"'timeout': {LLM_TIMEOUT_SECONDS}" in r for r in results))
+        self.assertTrue(
+            all(f"'timeout': {LLM_TIMEOUT_SECONDS}" in r for r in results))
 
         # Signature-aware adapter: 1-arg mock without request_options works cleanly,
         # while genuine internal TypeError is NOT masked as a signature fallback
         g_one_arg = GeminiClient(api_key="k", model_name="m")
-        g_one_arg._model = SimpleNamespace(generate_content=lambda prompt: SimpleNamespace(text="one-arg"))
+        g_one_arg._model = SimpleNamespace(
+            generate_content=lambda prompt: SimpleNamespace(text="one-arg"))
         self.assertEqual(g_one_arg.call_gemini("hi"), "one-arg")
 
         def _broken_with_kw(prompt, request_options=None):
@@ -130,7 +161,8 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
         g_broken = GeminiClient(api_key="k", model_name="m")
         g_broken._model = SimpleNamespace(generate_content=_broken_with_kw)
         with patch("services.llm.time.sleep") as mock_sleep:
-            self.assertIsNone(g_broken.call_gemini_with_retry("hi", max_retries=3))
+            self.assertIsNone(
+                g_broken.call_gemini_with_retry("hi", max_retries=3))
             mock_sleep.assert_not_called()
 
         # Permanent 401 does not retry/sleep; transient TimeoutError retries
@@ -141,7 +173,8 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
         g_perm._model = MagicMock()
         g_perm._model.generate_content.side_effect = _AuthErr("unauthorized")
         with patch("services.llm.time.sleep") as mock_sleep:
-            self.assertIsNone(g_perm.call_gemini_with_retry("hi", max_retries=3))
+            self.assertIsNone(
+                g_perm.call_gemini_with_retry("hi", max_retries=3))
             self.assertEqual(g_perm._model.generate_content.call_count, 1)
             mock_sleep.assert_not_called()
 
@@ -152,7 +185,8 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
             SimpleNamespace(text="recovered"),
         ]
         with patch("services.llm.time.sleep") as mock_sleep:
-            self.assertEqual(g_trans.call_gemini_with_retry("hi", max_retries=2, error_sleep=0), "recovered")
+            self.assertEqual(g_trans.call_gemini_with_retry(
+                "hi", max_retries=2, error_sleep=0), "recovered")
             self.assertEqual(g_trans._model.generate_content.call_count, 2)
             mock_sleep.assert_called_once()
 
@@ -163,17 +197,20 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
         mock_openai_cls = MagicMock()
         mock_sdk_instance = MagicMock()
         mock_sdk_instance.chat.completions.create.return_value = SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="groq-ok"))]
+            choices=[SimpleNamespace(
+                message=SimpleNamespace(content="groq-ok"))]
         )
         mock_openai_cls.return_value = mock_sdk_instance
 
         groq_cli = GroqClient(api_key="fake-groq-key", model_name="llama-test")
         with patch("services.llm.OpenAI", mock_openai_cls):
             with ThreadPoolExecutor(max_workers=8) as pool:
-                res = list(pool.map(lambda _: groq_cli.call_groq_with_retry("hi"), range(8)))
+                res = list(
+                    pool.map(lambda _: groq_cli.call_groq_with_retry("hi"), range(8)))
 
         self.assertEqual(mock_openai_cls.call_count, 1)
-        self.assertEqual(mock_openai_cls.call_args.kwargs["timeout"], LLM_TIMEOUT_SECONDS)
+        self.assertEqual(
+            mock_openai_cls.call_args.kwargs["timeout"], LLM_TIMEOUT_SECONDS)
         self.assertTrue(all(r == "groq-ok" for r in res))
 
         # Permanent 401 does not sleep or retry
@@ -181,10 +218,13 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
             status_code = 401
 
         mock_sdk_instance.chat.completions.create.reset_mock()
-        mock_sdk_instance.chat.completions.create.side_effect = _GroqAuthErr("bad key")
+        mock_sdk_instance.chat.completions.create.side_effect = _GroqAuthErr(
+            "bad key")
         with patch("services.llm.time.sleep") as mock_sleep:
-            self.assertIsNone(groq_cli.call_groq_with_retry("hi", max_retries=3))
-            self.assertEqual(mock_sdk_instance.chat.completions.create.call_count, 1)
+            self.assertIsNone(
+                groq_cli.call_groq_with_retry("hi", max_retries=3))
+            self.assertEqual(
+                mock_sdk_instance.chat.completions.create.call_count, 1)
             mock_sleep.assert_not_called()
 
     def test_async_routes_do_not_block_event_loop_and_prevent_duplicate_sync(self):
@@ -224,11 +264,12 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
                     return {"action": "general", "filters": [], "veg_only": False}
 
                 with patch("agents.chatbot.classify_intent", side_effect=_slow_intent), \
-                     patch("agents.chatbot.groq_client.call_groq_with_retry", return_value="Hi!"):
+                        patch("agents.chatbot.groq_client.call_groq_with_retry", return_value="Hi!"):
                     chat_task = asyncio.create_task(
                         ac.post(
                             "/chatbot/llm-chat",
-                            json={"chatHistory": [], "userMessage": "hi", "clientName": "Guest"},
+                            json={"chatHistory": [], "userMessage": "hi",
+                                  "clientName": "Guest"},
                         )
                     )
                     await asyncio.sleep(0.03)
@@ -245,7 +286,8 @@ class TestExternalReliabilityPhase8Step3(unittest.TestCase):
                     time.sleep(0.25)
                     return {"status": "ok"}
 
-                fake_agent = SimpleNamespace(sync_external_menu=_slow_menu_sync)
+                fake_agent = SimpleNamespace(
+                    sync_external_menu=_slow_menu_sync)
                 from agents.menu import get_menu_agent
                 app_main.app.dependency_overrides[get_menu_agent] = lambda: fake_agent
                 try:
