@@ -27,6 +27,7 @@ class TestOrderPhase4(unittest.TestCase):
             if mod in (
                 "main",
                 "services.dependencies",
+                "services.favorites",
                 "services.DineIQ_Database_Sync",
                 "routes.order",
                 "routes.kitchen",

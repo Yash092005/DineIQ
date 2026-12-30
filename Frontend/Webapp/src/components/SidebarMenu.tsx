@@ -72,7 +72,7 @@ export default function SidebarMenu({ children }: SidebarMenuProps) {
       icon: Heart,
       label: "Favourites",
       sub: "Saved dishes",
-      path: "/home"
+      path: "/favorites"
     },
     {
       icon: Settings,

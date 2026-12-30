@@ -4,6 +4,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import CartProvider from "@/contexts/CartContext";
+import FavoritesProvider from "@/contexts/FavoritesContext";
+import FavoritesPage from "@/pages/FavoritesPage";
 import { UserProvider } from "@/contexts/UserContext";
 import SplashScreen from "@/pages/SplashScreen";
 import LoginScreen from "@/pages/LoginScreen";
@@ -29,35 +31,38 @@ const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <UserProvider>
-        <CartProvider>
-          <Toaster />
-          <Sonner />
+        <FavoritesProvider>
+          <CartProvider>
+            <Toaster />
+            <Sonner />
 
-          {/* PWA: Shows "You're offline" / "Back online" banner */}
-          <OfflineBanner />
+            {/* PWA: Shows "You're offline" / "Back online" banner */}
+            <OfflineBanner />
 
-          <BrowserRouter>
-            {/* Floating AI Button (accessible on all pages) */}
-            <AIButton />
+            <BrowserRouter>
+              {/* Floating AI Button (accessible on all pages) */}
+              <AIButton />
 
-            <Routes>
-              <Route path="/" element={<SplashScreen />} />
-              <Route path="/login" element={<LoginScreen />} />
-              <Route path="/preferences" element={<PreferenceScreen />} />
-              <Route path="/home" element={<HomeScreen />} />
-              <Route path="/profile" element={<ProfilePage />} />
-              <Route path="/orders" element={<OrderHistoryPage />} />
-              <Route path="/cart" element={<CartPage />} />
-              <Route path="/payment" element={<Payment />} />
-              <Route path="/track-order" element={<TrackOrderPage />} />
-              <Route path="/chatbot" element={<ChatbotPage />} />
-              <Route path="/review" element={<ReviewPage />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
+              <Routes>
+                <Route path="/" element={<SplashScreen />} />
+                <Route path="/login" element={<LoginScreen />} />
+                <Route path="/preferences" element={<PreferenceScreen />} />
+                <Route path="/home" element={<HomeScreen />} />
+                <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/orders" element={<OrderHistoryPage />} />
+                <Route path="/cart" element={<CartPage />} />
+                <Route path="/favorites" element={<FavoritesPage />} />
+                <Route path="/payment" element={<Payment />} />
+                <Route path="/track-order" element={<TrackOrderPage />} />
+                <Route path="/chatbot" element={<ChatbotPage />} />
+                <Route path="/review" element={<ReviewPage />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
 
-          </BrowserRouter>
+            </BrowserRouter>
 
-        </CartProvider>
+          </CartProvider>
+        </FavoritesProvider>
       </UserProvider>
     </TooltipProvider>
   </QueryClientProvider>

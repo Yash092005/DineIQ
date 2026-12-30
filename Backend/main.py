@@ -6,6 +6,21 @@
 # CRITICAL: Import startup FIRST to decode credentials before any other imports
 # import startup  # This decodes Base64 credentials if on Render
 
+from sqliteDB.seed_demo_menu import seed_demo_menu
+from config import GOOGLE_SHEETS_SYNC
+from services.dependencies import sqlite_db
+from routes.kitchen import kitchen_router, _ensure_kitchen_columns
+from routes.tickets import tickets_router
+from routes.dashboard import dashboard_router
+from services.favorites import favorites_router, ensure_favorites_table
+from services.reviews import reviews_router
+from agents.monitoring import monitoring_router
+from services.campaigns import campaigns_router
+from agents.chatbot import chatbot_router
+from agents.recommendation import recommendation_router
+from agents.menu import menu_router
+from routes.order import order_router, _ensure_order_columns
+from routes.auth import auth_router, _ensure_auth_columns
 import os
 import asyncio
 from contextlib import asynccontextmanager
@@ -18,26 +33,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Import Routers and Services
-from routes.auth import auth_router, _ensure_auth_columns
-from routes.order import order_router, _ensure_order_columns
-from agents.menu import menu_router
-from agents.recommendation import recommendation_router
-from agents.chatbot import chatbot_router
-from services.campaigns import campaigns_router
-from agents.monitoring import monitoring_router
-from services.reviews import reviews_router
-from routes.dashboard import dashboard_router
-from routes.tickets import tickets_router
-from routes.kitchen import kitchen_router, _ensure_kitchen_columns
-from services.dependencies import sqlite_db
-from config import GOOGLE_SHEETS_SYNC
-from sqliteDB.seed_demo_menu import seed_demo_menu
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 1. Initialize schema safely on brand-new DBs only (never mutates existing DBs)
     sqlite_db.ensure_schema()
+    ensure_favorites_table()
     if os.getenv("DINEIQ_AUTO_SEED_DEMO_MENU", "").strip().lower() in {"1", "true", "yes"}:
         seed_result = seed_demo_menu(sqlite_db, only_if_empty=True)
         print(f"[DEMO MENU] {seed_result}")
@@ -109,6 +111,8 @@ app.include_router(monitoring_router, prefix="/activity", tags=["Monitoring"])
 
 # Reviews: Customer Feedback
 app.include_router(reviews_router, prefix="/reviews", tags=["Reviews"])
+
+app.include_router(favorites_router, prefix="/favorites", tags=["Favourites"])
 
 # Dashboard: Management Endpoints
 app.include_router(dashboard_router, prefix="/dashboard", tags=["Dashboard"])

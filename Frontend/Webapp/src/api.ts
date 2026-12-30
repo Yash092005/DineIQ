@@ -222,5 +222,49 @@ export const api = {
             console.error("Fetch Active Order Error:", e);
             return null;
         }
-    }
+    },
+
+    async fetchFavorites(authToken: string) {
+        const res = await fetch(`${API_BASE_URL}/favorites`, {
+            headers: {
+                Authorization: `Bearer ${authToken}`,
+            },
+        });
+
+        if (!res.ok) {
+            throw new Error("Failed to fetch favourites");
+        }
+
+        return await res.json();
+    },
+
+    async addFavorite(itemId: string, authToken: string) {
+        const res = await fetch(`${API_BASE_URL}/favorites/${encodeURIComponent(itemId)}`, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${authToken}`,
+            },
+        });
+
+        if (!res.ok) {
+            throw new Error("Failed to add favourite");
+        }
+
+        return await res.json();
+    },
+
+    async removeFavorite(itemId: string, authToken: string) {
+        const res = await fetch(`${API_BASE_URL}/favorites/${encodeURIComponent(itemId)}`, {
+            method: "DELETE",
+            headers: {
+                Authorization: `Bearer ${authToken}`,
+            },
+        });
+
+        if (!res.ok) {
+            throw new Error("Failed to remove favourite");
+        }
+
+        return await res.json();
+    },
 };

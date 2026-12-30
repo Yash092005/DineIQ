@@ -1,5 +1,6 @@
 import { MenuItem } from "@/lib/data";
 import { useCart } from "@/contexts/CartContext";
+import { useFavorites } from "@/contexts/FavoritesContext";
 import { Star, Plus, Minus, Heart } from "lucide-react";
 
 interface DishCardProps {
@@ -10,6 +11,8 @@ interface DishCardProps {
 
 export default function DishCard({ item, compact = false, source = "Menu" }: DishCardProps) {
   const { addItem, removeItem, getItemQuantity } = useCart();
+  const { isFavorite, toggleFavorite } = useFavorites();
+  const favorite = isFavorite(item.id);
   const quantity = getItemQuantity(item.id);
 
   // Veg/NonVeg Indicator (FSSAI style)
@@ -37,10 +40,20 @@ export default function DishCard({ item, compact = false, source = "Menu" }: Dis
             />
           </div>
           <button
-            onClick={(e) => { e.stopPropagation(); }}
+            onClick={async (e) => {
+              e.stopPropagation();
+              try {
+                await toggleFavorite(item.id);
+              } catch (error) {
+                console.error("Favourite update failed:", error);
+              }
+            }}
             className="absolute top-1 right-1 bg-white/90 p-1.5 rounded-full shadow-sm backdrop-blur-[2px] z-10 active:scale-90 transition-transform"
           >
-            <Heart size={12} className="text-gray-400" />
+            <Heart
+              size={12}
+              className={favorite ? "text-red-500 fill-red-500" : "text-gray-400"}
+            />
           </button>
         </div>
 
@@ -130,10 +143,20 @@ export default function DishCard({ item, compact = false, source = "Menu" }: Dis
 
         {/* Overlays */}
         <button
-          onClick={(e) => { e.stopPropagation(); }}
+          onClick={async (e) => {
+            e.stopPropagation();
+            try {
+              await toggleFavorite(item.id);
+            } catch (error) {
+              console.error("Favourite update failed:", error);
+            }
+          }}
           className="absolute top-3 left-3 z-10 bg-white/90 p-1.5 rounded-full shadow-lg backdrop-blur-md active:scale-90 transition-transform"
         >
-          <Heart size={16} className="text-gray-400" />
+          <Heart
+            size={16}
+            className={favorite ? "text-red-500 fill-red-500" : "text-gray-400"}
+          />
         </button>
 
         {/* Title, Description and Veg Indicator on Image */}
