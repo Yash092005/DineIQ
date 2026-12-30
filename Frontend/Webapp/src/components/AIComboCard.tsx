@@ -75,7 +75,7 @@ export default function AIComboCard({ combo }: ComboCardProps) {
                     {combo.Savings > 0 && (
                         <div className="bg-red-600 text-white text-[10px] font-bold px-3 py-1.5 rounded-full shadow-lg flex items-center gap-1">
                             <Star className="w-3 h-3 fill-current" />
-                            <span>SAVE KSh {combo.Savings}</span>
+                            <span>SAVE ₹{combo.Savings}</span>
                         </div>
                     )}
 
@@ -143,9 +143,9 @@ export default function AIComboCard({ combo }: ComboCardProps) {
                 <div className="flex items-center justify-between pt-3 border-t border-gray-50">
                     <div className="flex flex-col">
                         {originalPrice > price && (
-                            <span className="text-[10px] text-gray-400 line-through">KSh {originalPrice}</span>
+                            <span className="text-[10px] text-gray-400 line-through">₹{originalPrice}</span>
                         )}
-                        <span className="text-lg font-bold text-gray-900">KSh {price}</span>
+                        <span className="text-lg font-bold text-gray-900">₹{price}</span>
                     </div>
 
                     {/* Action Button Row */}

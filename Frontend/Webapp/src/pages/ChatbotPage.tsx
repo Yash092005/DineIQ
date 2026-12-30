@@ -495,12 +495,12 @@ const ChatbotPage = () => {
                   <div>
                     <p className="font-medium">{item.name}</p>
                     <p className="text-sm text-muted-foreground">
-                      KSh{item.unit_price} × {item.quantity}
+                      ₹{item.unit_price} × {item.quantity}
                     </p>
                   </div>
 
                   <p className="font-medium">
-                    KSh{item.unit_price * item.quantity}
+                    ₹{item.unit_price * item.quantity}
                   </p>
                 </div>
               ))}
@@ -508,7 +508,7 @@ const ChatbotPage = () => {
               <div className="flex justify-between font-semibold mt-4">
                 <span>Subtotal</span>
                 <span>
-                  KSh{orderDraft.reduce(
+                  ₹{orderDraft.reduce(
                     (total, item) => total + item.unit_price * item.quantity,
                     0
                   )}

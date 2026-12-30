@@ -33,7 +33,7 @@ export default function ComboCard({ item, source = "Combos" }: ComboCardProps) {
         {/* Savings badge */}
         {savings > 0 && (
           <div className="absolute top-2.5 left-2.5 z-10 bg-red-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow-sm uppercase tracking-tighter">
-            Save KSh {savings}
+            Save ₹{savings}
           </div>
         )}
 
@@ -65,7 +65,7 @@ export default function ComboCard({ item, source = "Combos" }: ComboCardProps) {
           {/* Left: Price & Rating */}
           <div className="flex flex-col min-w-0">
             <span className="text-[14px] font-black text-gray-900 leading-none">
-              KSh {item.price}
+              ₹{item.price}
             </span>
             <div className="flex items-center gap-1 mt-1">
               <Star className="w-2.5 h-2.5 fill-yellow-400 text-yellow-400" strokeWidth={0} />

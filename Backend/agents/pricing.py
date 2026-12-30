@@ -66,7 +66,7 @@ class PricingAgent:
                     "available_coupons": available_coupons,
                     "upsell_nudge": upsell_nudge,
                     "combo_details": combo_info,
-                    "savings_summary": f"💰 You saved KSh {round(discount_amount, 2)} on this order!" if discount_amount > 0 else None
+                    "savings_summary": f"💰 You saved ₹{round(discount_amount, 2)} on this order!" if discount_amount > 0 else None
                 }
             }
         except Exception as e:
@@ -102,7 +102,7 @@ class PricingAgent:
             gap = next_t['threshold'] - subtotal
             return {
                 "show": True,
-                "message": f"Add KSh {int(gap)} more to unlock {next_t['discount']}% OFF! 🚀",
+                "message": f"Add ₹{int(gap)} more to unlock {next_t['discount']}% OFF! 🚀",
                 "gap": round(gap, 2)
             }
         return {"show": False, "message": "Max discount reached! 🎉"}
@@ -128,17 +128,17 @@ class PricingAgent:
         coupons = []
         
         # 1. Static Campaign Coupons (Rich Data for Frontend)
-        # Adapted for KSh and current loyalty rules
+        # Adapted for INR (₹) and current loyalty rules
         campaign_coupons = [
             {
                 "code": "HARVEST50",
-                "title": "Flat KSh 50 OFF",
-                "subtitle": "On orders above KSh 299",
+                "title": "Flat ₹50 OFF",
+                "subtitle": "On orders above ₹299",
                 "minOrderValue": 299,
                 "discountAmount": 50,
                 "type": "flat",
                 "color": "from-orange-500 to-red-500",
-                "status": "Available" if subtotal >= 299 else f"Add items worth KSh {int(299-subtotal)}"
+                "status": "Available" if subtotal >= 299 else f"Add items worth ₹{int(299-subtotal)}"
             },
             {
                 "code": "COMBO30",
@@ -152,7 +152,7 @@ class PricingAgent:
             },
             {
                 "code": "WELCOME100",
-                "title": "KSh 100 OFF",
+                "title": "₹100 OFF",
                 "subtitle": "First order bonus",
                 "minOrderValue": 399,
                 "discountAmount": 100,
@@ -163,7 +163,7 @@ class PricingAgent:
              {
                 "code": "FEAST20",
                 "title": "Flat 20% OFF",
-                "subtitle": "On orders above KSh 1000",
+                "subtitle": "On orders above ₹1,000",
                 "minOrderValue": 1000,
                 "discountPercent": 20,
                 "type": "percent",
@@ -177,11 +177,11 @@ class PricingAgent:
             # For simplicity, we stick to the nice campaign ones above as defaults.
             # But let's add the dynamic ones if they are NOT in the static list
             if not any(c['code'] == t['name'] for c in campaign_coupons):
-                status = "Unlocked ✅" if subtotal >= t['threshold'] else f"Add KSh {int(t['threshold']-subtotal)} more 🔒"
+                status = "Unlocked ✅" if subtotal >= t['threshold'] else f"Add ₹{int(t['threshold']-subtotal)} more 🔒"
                 coupons.append({
                     "code": t['name'], 
                     "title": f"{t['discount']}% OFF",
-                    "subtitle": f"Above KSh {t['threshold']}",
+                    "subtitle": f"Above ₹{t['threshold']}",
                     "discountPercent": t['discount'],
                     "minOrderValue": t['threshold'],
                     "type": "tiered",

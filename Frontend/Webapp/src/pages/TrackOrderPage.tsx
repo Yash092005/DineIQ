@@ -73,7 +73,7 @@ export default function TrackOrderPage() {
             <p className="text-foreground font-medium">
               {activeOrder.items.map((item) => `${item.quantity}x ${item.name}`).join(", ")}
             </p>
-            <p className="text-lg font-bold text-foreground mt-2">KSh {activeOrder.total}</p>
+            <p className="text-lg font-bold text-foreground mt-2">₹{activeOrder.total}</p>
           </div>
 
           {/* Timeline */}

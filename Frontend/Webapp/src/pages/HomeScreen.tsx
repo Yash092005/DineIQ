@@ -68,8 +68,8 @@ export default function HomeScreen() {
   const coupons = [
     {
       code: "DINE50",
-      title: "Flat KSh 50 OFF",
-      subtitle: "On orders above KSh 299",
+      title: "Flat ₹50 OFF",
+      subtitle: "On orders above ₹299",
       icon: Ticket,
       color: "from-orange-500 to-red-500"
     },
@@ -82,7 +82,7 @@ export default function HomeScreen() {
     },
     {
       code: "FIRST100",
-      title: "KSh 100 OFF",
+      title: "₹100 OFF",
       subtitle: "First order bonus",
       icon: Gift,
       color: "from-purple-500 to-pink-500"
@@ -766,7 +766,7 @@ const ActiveOrderBadge = ({ order }: { order: any }) => (
         }}>{order.status}</span>
       </div>
       <span style={{ fontSize: 12, fontWeight: 700, color: Z.dark }}>
-        KSh {Number(order.total).toLocaleString()}
+        ₹{Number(order.total).toLocaleString("en-IN")}
       </span>
     </div>
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -853,7 +853,7 @@ const BillModal = ({ order, tableNo, onClose }: {
                 {item.quantity}× {item.name}
               </span>
               <span style={{ fontSize: 13, fontWeight: 700, color: Z.dark, flexShrink: 0 }}>
-                KSh {(item.price * item.quantity).toLocaleString()}
+                ₹{(item.price * item.quantity).toLocaleString("en-IN")}
               </span>
             </div>
           ))}
@@ -863,8 +863,8 @@ const BillModal = ({ order, tableNo, onClose }: {
           padding: "14px 16px", display: "flex", flexDirection: "column", gap: 8,
         }}>
           {[
-            { label: "Subtotal", val: `KSh ${subtotal.toLocaleString()}`, green: false },
-            { label: "GST & Taxes (5%)", val: `KSh ${taxes.toLocaleString()}`, green: false },
+            { label: "Subtotal", val: `₹${subtotal.toLocaleString("en-IN")}`, green: false },
+            { label: "GST & Taxes (5%)", val: `₹${taxes.toLocaleString("en-IN")}`, green: false },
             { label: "Delivery", val: "FREE", green: true },
           ].map(({ label, val, green }) => (
             <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -880,7 +880,7 @@ const BillModal = ({ order, tableNo, onClose }: {
           }}>
             <span style={{ fontSize: 15, fontWeight: 800, color: Z.dark }}>Grand Total</span>
             <span style={{ fontSize: 17, fontWeight: 900, color: Z.red }}>
-              KSh {order.total.toLocaleString()}
+              ₹{order.total.toLocaleString("en-IN")}
             </span>
           </div>
         </div>

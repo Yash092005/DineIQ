@@ -256,7 +256,7 @@ export default function MenuPage() {
     },
     {
       key: "Current_Price", label: "Current Price", render: (v: number, row: MenuItem) => (
-        <div className={row.pending_ticket ? "opacity-40" : ""}>KSh {v}</div>
+        <div className={row.pending_ticket ? "opacity-40" : ""}>₹{v}</div>
       )
     },
     {
@@ -419,21 +419,21 @@ export default function MenuPage() {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label>Base Price (KSh)</Label>
+                <Label>Base Price (₹)</Label>
                 <Input type="number" value={editItem.Base_Price} onChange={(e) => setEditItem({ ...editItem, Base_Price: +e.target.value })} />
               </div>
               <div>
-                <Label>Current Price (KSh)</Label>
+                <Label>Current Price (₹)</Label>
                 <Input type="number" value={editItem.Current_Price} onChange={(e) => setEditItem({ ...editItem, Current_Price: +e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label>Low Cap (KSh)</Label>
+                <Label>Low Cap (₹)</Label>
                 <Input type="number" value={editItem.Low_Cap_Price} onChange={(e) => setEditItem({ ...editItem, Low_Cap_Price: +e.target.value })} />
               </div>
               <div>
-                <Label>High Cap (KSh)</Label>
+                <Label>High Cap (₹)</Label>
                 <Input type="number" value={editItem.High_Cap_Price} onChange={(e) => setEditItem({ ...editItem, High_Cap_Price: +e.target.value })} />
               </div>
             </div>

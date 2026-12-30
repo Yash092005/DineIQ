@@ -64,8 +64,8 @@ export default function OrderItemsPage() {
     { key: "item_id", label: "Menu Item ID" },
     { key: "item_name", label: "Name" },
     { key: "quantity", label: "Quantity" },
-    { key: "price", label: "Price", render: (v: number) => `KSh ${v}` },
-    { key: "Total", label: "Total", render: (_: any, row: OrderItem) => `KSh ${row.price * row.quantity}` },
+    { key: "price", label: "Price", render: (v: number) => `₹${v}` },
+    { key: "Total", label: "Total", render: (_: any, row: OrderItem) => `₹${row.price * row.quantity}` },
     { key: "status", label: "Status", render: (v: string) => <Badge className={statusColors[String(v || "PENDING").toUpperCase()] || "bg-gray-400"}>{v || "PENDING"}</Badge> },
   ];
 
@@ -84,7 +84,7 @@ export default function OrderItemsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <KPICard title="Total Items" value={totalItems} icon={ShoppingCart} />
         <KPICard title="Total Quantity" value={totalQuantity} icon={Clock} />
-        <KPICard title="Total Revenue" value={`KSh ${totalRevenue}`} icon={CheckCircle} />
+        <KPICard title="Total Revenue" value={`₹${totalRevenue}`} icon={CheckCircle} />
       </div>
 
       <DataTable data={data} columns={columns} searchPlaceholder="Search order items..." />

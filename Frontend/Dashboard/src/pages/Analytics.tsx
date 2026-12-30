@@ -141,7 +141,7 @@ export default function Analytics() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <KPICard title="Total Customers" value={totalCustomers} icon={Users} />
         <KPICard title="Active Orders" value={activeOrders} icon={ShoppingCart} />
-        <KPICard title="Avg Order Value" value={`KSh ${avgOrderValue}`} icon={DollarSign} />
+        <KPICard title="Avg Order Value" value={`₹${avgOrderValue}`} icon={DollarSign} />
         <KPICard title="Avg Customer Score" value={avgScore} icon={Star} subtitle="/100" />
         <KPICard title="Active Campaigns" value={activeCampaigns} icon={Megaphone} />
         <KPICard title="Chat Volume" value={chatVolume} icon={MessageCircle} />

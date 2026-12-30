@@ -356,7 +356,7 @@ class RecommendationAgent:
             - Dietary Preference: {customer_insights.get('dietary_preference', 'General')}
             - Order Frequency: {customer_insights.get('order_frequency', 'New Customer')}
             - Favorite Items: {', '.join(customer_insights.get('favorite_items', [])) or 'None yet'}
-            - Average Order Value: KSh {customer_insights.get('average_order_value', 0):.0f}
+            - Average Order Value: ₹{customer_insights.get('average_order_value', 0):.0f}
             - Additional Context: {customer_insights.get('manual_insights', 'None')}
             
             AVAILABLE MENU:
@@ -367,7 +367,7 @@ class RecommendationAgent:
             2. Use EXACT item names from the menu.
             3. Balance categories (e.g., Grills/Mains + Side + Soup/Dessert).
             4. Create variety across the {num_combos} combos.
-            5. Design combos between KSh {max(1200, customer_insights.get('average_order_value', 0) * 0.8):.0f} and KSh {max(5000, customer_insights.get('average_order_value', 0) * 2.5):.0f}.
+            5. Design combos between ₹{max(1200, customer_insights.get('average_order_value', 0) * 0.8):.0f} and ₹{max(5000, customer_insights.get('average_order_value', 0) * 2.5):.0f}.
             
             Return ONLY a JSON array:
             [

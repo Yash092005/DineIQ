@@ -71,7 +71,7 @@ export default function BestsellerRow({ item, rank, source = "Bestsellers" }: Be
         )}
 
         <div className="text-sm font-black text-slate-900">
-          KSh {item.price}
+          ₹{item.price}
         </div>
       </div>
 

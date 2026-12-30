@@ -78,10 +78,10 @@ export default function DishCard({ item, compact = false, source = "Menu" }: Dis
             </p>
           )}
           <div className="flex items-baseline gap-1.5 mb-1">
-            <span className="text-sm font-bold text-gray-900">KSh {item.price}</span>
+            <span className="text-sm font-bold text-gray-900">₹{item.price}</span>
             {item.originalPrice && (
               <span className="text-[10px] text-gray-400 font-medium line-through">
-                KSh {item.originalPrice}
+                ₹{item.originalPrice}
               </span>
             )}
           </div>
@@ -186,11 +186,11 @@ export default function DishCard({ item, compact = false, source = "Menu" }: Dis
           <div className="flex flex-col min-w-0">
             <div className="flex items-baseline gap-1.5">
               <span className="text-[15px] font-black text-gray-900">
-                KSh {item.price}
+                ₹{item.price}
               </span>
               {item.originalPrice && (
                 <span className="text-[10px] text-gray-400 line-through font-medium">
-                  KSh {item.originalPrice}
+                  ₹{item.originalPrice}
                 </span>
               )}
             </div>

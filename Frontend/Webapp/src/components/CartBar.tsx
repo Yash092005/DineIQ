@@ -141,9 +141,9 @@ export default function CartBar() {
                   <div className="flex-1 min-w-0">
                     <p className="text-[13px] font-bold text-[#1C1C1C] truncate">{item.name}</p>
                     <p className="text-xs text-[#9E9E9E] mt-0.5">
-                      KSh {item.price} � {item.quantity}{" "}
+                      ₹{item.price} Ã— {item.quantity}{" "}
                       <strong className="text-[#1C1C1C]">
-                        = KSh {(item.price * item.quantity).toLocaleString()}
+                        = ₹{(item.price * item.quantity).toLocaleString("en-IN")}
                       </strong>
                     </p>
                   </div>
@@ -182,10 +182,10 @@ export default function CartBar() {
             <div className="flex items-center justify-between p-4 py-2.5 bg-[#F8F8F8] border-t border-[#F7F7F7]">
               <div>
                 <p className="text-[11px] text-[#9E9E9E] font-semibold">
-                  {totalItems} item{totalItems > 1 ? "s" : ""} � To pay
+                  {totalItems} item{totalItems > 1 ? "s" : ""} Â· To pay
                 </p>
                 <p className="text-lg font-black text-[#1C1C1C]">
-                  KSh {totalPrice.toLocaleString()}
+                  ₹{totalPrice.toLocaleString("en-IN")}
                 </p>
               </div>
               <button
@@ -205,7 +205,7 @@ export default function CartBar() {
               className="w-full p-4 flex items-center justify-center gap-2 bg-gradient-to-r from-[#E23744] to-[#C0303C] text-white text-sm font-black active:opacity-90 transition-opacity"
             >
               <ShoppingBag className="w-4.5 h-4.5" />
-              Place Order � KSh {totalPrice.toLocaleString()}
+              Place Order Â· ₹{totalPrice.toLocaleString("en-IN")}
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -232,10 +232,10 @@ export default function CartBar() {
               </div>
               <div>
                 <p className="text-[11px] text-white/70 font-bold leading-none">
-                  {totalItems} item{totalItems > 1 ? "s" : ""} � Table {tableNo}
+                  {totalItems} item{totalItems > 1 ? "s" : ""} Â· Table {tableNo}
                 </p>
                 <p className="text-[17px] font-black text-white leading-tight mt-1">
-                  KSh {totalPrice.toLocaleString()}
+                  ₹{totalPrice.toLocaleString("en-IN")}
                 </p>
               </div>
             </div>

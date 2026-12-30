@@ -75,7 +75,7 @@ export default function OrdersPage() {
     { key: "customer_id", label: "Customer ID" },
     { key: "customer_name", label: "Customer" },
     { key: "table_number", label: "Table" },
-    { key: "order_price", label: "Price", render: (v: number) => `KSh ${v}` },
+    { key: "order_price", label: "Price", render: (v: number) => `₹${v}` },
     { key: "created_at", label: "Created" },
     {
       key: "status",
@@ -107,7 +107,7 @@ export default function OrdersPage() {
           value={pendingOrders}
           icon={Clock}
         />
-        <KPICard title="Avg Order Value" value={`KSh ${avgOrderValue}`} icon={CheckCircle} />
+        <KPICard title="Avg Order Value" value={`₹${avgOrderValue}`} icon={CheckCircle} />
       </div>
 
       <DataTable

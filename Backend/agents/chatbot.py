@@ -289,7 +289,7 @@ def format_menu_for_llm(menu: list[dict], max_items: int = 60) -> str:
         veg = "[VEG]" if item.get("isVeg") else "[NON-VEG]"
         item_id = item.get("id") or item.get("item_id") or item.get("Item_ID")
         lines.append(
-            f"• ID: {item_id} | {name} — KSh {price} {veg} [{category}]")
+            f"• ID: {item_id} | {name} — ₹{price} {veg} [{category}]")
     return "\n".join(lines)
 
 
@@ -297,7 +297,7 @@ def format_menu_for_llm(menu: list[dict], max_items: int = 60) -> str:
 # STRUCTURED COMBO GENERATOR — returns JSON for frontend cards
 # ---------------------------------------------------------
 COMBO_JSON_PROMPT = """
-You are a menu combo builder for a premium restaurant in Kenya. All prices are in KSh.
+You are a menu combo builder for a premium Indian restaurant. All prices are in ₹ (INR).
 
 Given the menu below, create 2-3 combo meals.
 Return ONLY a valid JSON array, nothing else:

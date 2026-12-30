@@ -188,7 +188,7 @@ const Payment = () => {
 
       if (response && response.status === "success") {
         setOrderStatus('success');
-        saveLog(user?.email || "Guest", "ORDER_PLACED", `Method: CASH, Total: KSh ${totalAmount}`);
+        saveLog(user?.email || "Guest", "ORDER_PLACED", `Method: CASH, Total: ₹${totalAmount}`);
         clearCart();
         refreshOrders();
         await new Promise(resolve => setTimeout(resolve, 1000));
@@ -226,7 +226,7 @@ const Payment = () => {
       const response = await paymentPromiseRef.current;
 
       if (response && response.status === "success") {
-        saveLog(user?.email || "Guest", "ORDER_PLACED", `Method: ONLINE, Total: KSh ${totalAmount}`);
+        saveLog(user?.email || "Guest", "ORDER_PLACED", `Method: ONLINE, Total: ₹${totalAmount}`);
         clearCart();
         refreshOrders();
         await new Promise(resolve => setTimeout(resolve, 1000));
@@ -289,18 +289,18 @@ const Payment = () => {
           <div className="amount-card fu">
             <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mb-2">Total Amount Due</p>
             <p className="text-4xl font-black text-white leading-none mb-1">
-              KSh {totalAmount.toLocaleString()}
+              ₹{totalAmount.toLocaleString("en-IN")}
             </p>
             <p className="text-xs text-white/40 mb-5">Inclusive of all taxes & fees</p>
 
             <div className="bg-white/5 rounded-2xl p-3.5 flex flex-col gap-2 border border-white/10">
               <div className="flex justify-between">
                 <span className="text-xs text-white/40">Subtotal</span>
-                <span className="text-xs font-bold text-white/80">KSh {subtotal.toLocaleString()}</span>
+                <span className="text-xs font-bold text-white/80">₹{subtotal.toLocaleString("en-IN")}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-xs text-white/40">GST (5%)</span>
-                <span className="text-xs font-bold text-white/80">KSh {taxes.toLocaleString()}</span>
+                <span className="text-xs font-bold text-white/80">₹{taxes.toLocaleString("en-IN")}</span>
               </div>
               {discount > 0 && couponCode && (
                 <div className="flex justify-between">
@@ -308,7 +308,7 @@ const Payment = () => {
                     Coupon ({couponCode})
                   </span>
                   <span className="text-xs font-bold text-green-400">
-                    -KSh {discount.toLocaleString()}
+                    -₹{discount.toLocaleString("en-IN")}
                   </span>
                 </div>
               )}
@@ -325,7 +325,7 @@ const Payment = () => {
                   {cartItems.slice(0, 3).map((item: any, i: number) => (
                     <div key={i} className="flex justify-between border-b border-white/5 pb-2 last:border-0 last:pb-0">
                       <span className="text-[12px] text-white/60 font-medium">{item.quantity}× {item.name}</span>
-                      <span className="text-[12px] font-bold text-white/70">KSh {(item.price * item.quantity).toLocaleString()}</span>
+                      <span className="text-[12px] font-bold text-white/70">₹{(item.price * item.quantity).toLocaleString("en-IN")}</span>
                     </div>
                   ))}
                   {cartItems.length > 3 && (
@@ -395,7 +395,7 @@ const Payment = () => {
           <div className="flex justify-between items-center mb-3">
             <div>
               <p className="text-[11px] text-[#9E9E9E] font-bold uppercase tracking-wider">{paymentMethod === 'cash' ? 'Pay at counter' : 'Secure Online Payment'}</p>
-              <p className="text-2xl font-black text-[#1C1C1C]">KSh {totalAmount.toLocaleString()}</p>
+              <p className="text-2xl font-black text-[#1C1C1C]">₹{totalAmount.toLocaleString("en-IN")}</p>
             </div>
             <div className="text-right">
               <p className="text-[10px] text-[#9E9E9E]">{cartItems.length} items</p>
@@ -419,7 +419,7 @@ const Payment = () => {
             ) : (
               <>
                 <CreditCard className="w-4 h-4" />
-                Pay Now · KSh {totalAmount.toLocaleString()}
+                Pay Now · ₹{totalAmount.toLocaleString("en-IN")}
                 <ChevronRight className="w-4 h-4" />
               </>
             )}

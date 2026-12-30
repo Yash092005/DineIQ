@@ -263,7 +263,7 @@ export default function CartPage() {
           <div className="ml-auto px-3 py-1 rounded-full border border-red-500/40"
             style={{ background: 'rgba(226,55,68,0.22)' }}>
             <span className="text-xs font-bold text-[#FF8B94]">
-              KSh {totalPrice.toLocaleString()}
+              ₹{totalPrice.toLocaleString("en-IN")}
             </span>
           </div>
         </div>
@@ -304,7 +304,7 @@ export default function CartPage() {
                     <h3 className="text-[14px] font-extrabold text-[#1C1C1C] truncate">{item.name}</h3>
                   </div>
                   <p className="text-[15px] font-black text-[#E23744]">
-                    KSh {(item.price * item.quantity).toLocaleString()}
+                    ₹{(item.price * item.quantity).toLocaleString("en-IN")}
                   </p>
                 </div>
                 <button
@@ -401,7 +401,7 @@ export default function CartPage() {
                     <div className="p-2.5">
                       <p className="text-[12px] font-bold text-[#1C1C1C] line-clamp-1 mb-1">{rec.Item_Name}</p>
                       <div className="flex items-center justify-between">
-                        <span className="text-[12px] font-black text-[#1C1C1C]">KSh {rec.Current_Price}</span>
+                        <span className="text-[12px] font-black text-[#1C1C1C]">₹{rec.Current_Price}</span>
                         <button
                           onClick={() => handleAddRecommendation(rec)}
                           className="bg-[#E23744] text-white px-2.5 py-1 rounded-lg text-[10px] font-black tracking-tight"
@@ -455,7 +455,7 @@ export default function CartPage() {
                     </div>
                     <div className="p-2.5 mt-3">
                       <p className="text-[12px] font-bold text-[#1C1C1C] line-clamp-1 mb-0.5">{rec.Item_Name}</p>
-                      <p className="text-[12px] font-black text-[#1C1C1C]">KSh {rec.Current_Price}</p>
+                      <p className="text-[12px] font-black text-[#1C1C1C]">₹{rec.Current_Price}</p>
                     </div>
                   </div>
                 ))}
@@ -488,7 +488,7 @@ export default function CartPage() {
                 {selectedCoupon ? `✅ ${selectedCoupon.code} Applied` : "Use Coupons"}
               </p>
               <p className="text-[11px] text-[#9E9E9E] font-medium">
-                {selectedCoupon ? `Saving KSh ${discountValue}` : "Deals & Offers available"}
+                {selectedCoupon ? `Saving ₹${discountValue}` : "Deals & Offers available"}
               </p>
             </div>
           </div>
@@ -524,7 +524,7 @@ export default function CartPage() {
             return (
               <div className="mt-3 px-1 animate-fade-in">
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-gray-600">Add <b>KSh {diff}</b> for <b>{nextTier.discountPercent}% OFF</b></span>
+                  <span className="text-gray-600">Add <b>₹{diff}</b> for <b>{nextTier.discountPercent}% OFF</b></span>
                   <span className="text-gray-400">{Math.round(progress)}%</span>
                 </div>
                 <div className="h-1.5 w-full bg-gray-200 rounded-full overflow-hidden">
@@ -572,7 +572,7 @@ export default function CartPage() {
                         <p className="text-xs mt-2 text-gray-500">
                           {isEligible
                             ? 'Available'
-                            : `Add KSh ${offer.minOrderValue - totalPrice} more`}
+                            : `Add ₹${offer.minOrderValue - totalPrice} more`}
                         </p>
 
                         <Button
@@ -640,7 +640,7 @@ export default function CartPage() {
 
                         {isLocked ? (
                           <span className="text-[10px] text-gray-400 font-medium">
-                            Add KSh {(coupon.minOrderValue || 0) - totalPrice}
+                            Add ₹{(coupon.minOrderValue || 0) - totalPrice}
                           </span>
                         ) : (
                           <Button
@@ -684,7 +684,7 @@ export default function CartPage() {
                       <div className="flex justify-between items-start">
                         <div>
                           <h4 className="font-bold text-sm text-gray-900 line-clamp-1">{combo.Item_Name}</h4>
-                          <p className="text-xs text-gray-500">KSh {combo.Current_Price}</p>
+                          <p className="text-xs text-gray-500">₹{combo.Current_Price}</p>
                         </div>
                         <button onClick={() => handleAddRecommendation(combo)} className="bg-primary/5 text-primary text-xs font-bold px-3 py-1 rounded uppercase border border-primary/20 hover:bg-primary/10 transition-colors">ADD</button>
                       </div>
@@ -731,16 +731,16 @@ export default function CartPage() {
                 <div className="p-4 space-y-3 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Item Total</span>
-                    <span className="font-bold text-gray-800">KSh {totalPrice.toLocaleString()}</span>
+                    <span className="font-bold text-gray-800">₹{totalPrice.toLocaleString("en-IN")}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">GST & Taxes (5%)</span>
-                    <span className="font-bold text-gray-800">KSh {taxes.toLocaleString()}</span>
+                    <span className="font-bold text-gray-800">₹{taxes.toLocaleString("en-IN")}</span>
                   </div>
                   {selectedCoupon && (
                     <div className="flex justify-between animate-fade-in text-green-600">
                       <span className="font-semibold">Coupon ({selectedCoupon.code})</span>
-                      <span className="font-black">-KSh {discountValue.toLocaleString()}</span>
+                      <span className="font-black">-₹{discountValue.toLocaleString("en-IN")}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
@@ -751,8 +751,8 @@ export default function CartPage() {
                     style={{ background: 'linear-gradient(135deg, #1A1A1A, #2C1A0E)' }}>
                     <span className="font-extrabold text-white text-base">Grand Total</span>
                     <div className="text-right">
-                      {selectedCoupon && <p className="text-[10px] text-white/40 line-through">KSh {grandTotal.toLocaleString()}</p>}
-                      <p className="font-black text-xl text-[#FF8B94]">KSh {finalTotal.toLocaleString()}</p>
+                      {selectedCoupon && <p className="text-[10px] text-white/40 line-through">₹{grandTotal.toLocaleString("en-IN")}</p>}
+                      <p className="font-black text-xl text-[#FF8B94]">₹{finalTotal.toLocaleString("en-IN")}</p>
                     </div>
                   </div>
                 </div>
@@ -764,7 +764,7 @@ export default function CartPage() {
               <div className="flex items-center justify-between mb-3.5">
                 <div>
                   <p className="text-[11px] text-[#9E9E9E] font-black uppercase tracking-widest">Total Amount</p>
-                  <p className="text-[28px] font-black text-[#1C1C1C] leading-none">KSh {finalTotal.toLocaleString()}</p>
+                  <p className="text-[28px] font-black text-[#1C1C1C] leading-none">₹{finalTotal.toLocaleString("en-IN")}</p>
                 </div>
                 <p className="text-[11px] text-[#9E9E9E] font-bold">
                   Delivery to Table #{tableNumber}

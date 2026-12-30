@@ -626,7 +626,7 @@ By creating an account or using Harvest DineIQ, you agree to be bound by these T
 You must provide accurate information (name, email, phone number) during sign-up. You are responsible for maintaining the confidentiality of your account credentials. One account per person \u2014 duplicate accounts may be merged or removed.
 
 3. Ordering & Payment
-Prices displayed are in KSh (Kenyan Shillings) and may vary due to dynamic pricing. Orders placed through DineIQ are confirmed once submitted and cannot be modified after preparation begins. Payment is handled in-restaurant; DineIQ facilitates ordering only.
+Prices displayed are in ₹ (Indian Rupees / INR) and may vary due to dynamic pricing. Orders placed through DineIQ are confirmed once submitted and cannot be modified after preparation begins. Payment is handled in-restaurant; DineIQ facilitates ordering only.
 
 4. Dietary Preferences
 Dietary preference information you provide (e.g. vegetarian, allergies) is used solely to personalise your menu experience and AI recommendations. We do our best to accommodate preferences, but cross-contamination cannot be guaranteed. Always inform your server of severe allergies.
