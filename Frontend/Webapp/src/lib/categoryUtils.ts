@@ -19,131 +19,198 @@ function resolveMenuAsset(relativePath: string): string {
 }
 
 // Map of category names to local representative images
+// const CATEGORY_IMAGES: Record<string, string> = {
+//   'FROM THE GARDEN': resolveMenuAsset('from-the-garden/Summer-Salad.jpeg'),
+//   'SOUP': resolveMenuAsset('soup/Bone-Broth-&-Mushroom-Soup.jpeg'),
+//   'STARTERS FROM THE SEA': resolveMenuAsset('starters-from-the-sea/Torched-Salmon.jpeg'),
+//   'STARTERS FROM THE LAND': resolveMenuAsset('starters-from-the-land/Dry-Rub-Chicken-Wings.jpeg'),
+//   'STEAMED BAO BUNS': resolveMenuAsset('steamed-bao-buns/Paneer-Bao.jpeg'),
+//   'BURGERS & SANDWICHES': resolveMenuAsset('burgers-and-sandwiches/Giant-Burger.jpeg'),
+//   'PASTA': resolveMenuAsset('pasta/Spaghetti-Carbonara.jpeg'),
+//   'MAINS FROM THE LAND': resolveMenuAsset('mains-from-the-land/Ash-Roasted-Chicken-Espetada.jpeg'),
+//   'MAINS FROM THE SEA': resolveMenuAsset('mains-from-the-sea/Catch-of-the-Day.jpeg'),
+//   'GRILLS': resolveMenuAsset('grills/TOMAHAWK-STEAK.jpeg'),
+//   'SIDES': resolveMenuAsset('sides/Garlic,-Paprika,-Cumin-&-Coriander-Fries.jpeg'),
+//   "CHILDREN'S MENU": resolveMenuAsset('childrens-menu/BREADED-CHICKEN-BREAST.jpeg'),
+//   'DESSERTS': resolveMenuAsset('desserts/Basque-Cheesecake.jpeg'),
+//   "CHEF SPECIAL": resolveMenuAsset('recommendations/chef-special.jpeg'),
+//   'BESTSELLER': resolveMenuAsset('recommendations/bestseller.jpeg'),
+// };
+
 const CATEGORY_IMAGES: Record<string, string> = {
-  'FROM THE GARDEN': resolveMenuAsset('from-the-garden/Summer-Salad.jpeg'),
-  'SOUP': resolveMenuAsset('soup/Bone-Broth-&-Mushroom-Soup.jpeg'),
-  'STARTERS FROM THE SEA': resolveMenuAsset('starters-from-the-sea/Torched-Salmon.jpeg'),
-  'STARTERS FROM THE LAND': resolveMenuAsset('starters-from-the-land/Dry-Rub-Chicken-Wings.jpeg'),
-  'STEAMED BAO BUNS': resolveMenuAsset('steamed-bao-buns/Paneer-Bao.jpeg'),
-  'BURGERS & SANDWICHES': resolveMenuAsset('burgers-and-sandwiches/Giant-Burger.jpeg'),
-  'PASTA': resolveMenuAsset('pasta/Spaghetti-Carbonara.jpeg'),
-  'MAINS FROM THE LAND': resolveMenuAsset('mains-from-the-land/Ash-Roasted-Chicken-Espetada.jpeg'),
-  'MAINS FROM THE SEA': resolveMenuAsset('mains-from-the-sea/Catch-of-the-Day.jpeg'),
-  'GRILLS': resolveMenuAsset('grills/TOMAHAWK-STEAK.jpeg'),
-  'SIDES': resolveMenuAsset('sides/Garlic,-Paprika,-Cumin-&-Coriander-Fries.jpeg'),
-  "CHILDREN'S MENU": resolveMenuAsset('childrens-menu/BREADED-CHICKEN-BREAST.jpeg'),
-  'DESSERTS': resolveMenuAsset('desserts/Basque-Cheesecake.jpeg'),
-  "CHEF SPECIAL": resolveMenuAsset('recommendations/chef-special.jpeg'),
+  'RICE': resolveMenuAsset('indian-food/rice/rice-category.png'),
+  'BREAD': resolveMenuAsset('indian-food/bread/bread-category.png'),
+  'GRAVY': resolveMenuAsset('indian-food/gravy/gravy-category.png'),
+  'DRY VEG': resolveMenuAsset('indian-food/dry-veg/dry-veg-category.png'),
+  'STARTER': resolveMenuAsset('indian-food/starter/starter-category.png'),
+  'DESSERT': resolveMenuAsset('indian-food/dessert/dessert-category.png'),
+  'BEVERAGES': resolveMenuAsset('indian-food/beverages/beverages-category.png'),
+  'MORE ITEMS': resolveMenuAsset('indian-food/more-items/more-items-category.png'),
   'BESTSELLER': resolveMenuAsset('recommendations/bestseller.jpeg'),
+  'CHEF SPECIAL': resolveMenuAsset('recommendations/chef-special.jpeg'),
 };
 
 // Comprehensive map of specific menu items to local images
+// const ITEM_IMAGES: Record<string, string> = {
+//   // FROM THE GARDEN
+//   'AGED STEAK & BRIE': resolveMenuAsset('from-the-garden/Aged-Steak-&-Brie-Salad.jpeg'),
+//   'BURRATA SALAD': resolveMenuAsset('from-the-garden/Burrata-Salad.jpeg'),
+//   'CALIFORNIA SALAD BOWL': resolveMenuAsset('from-the-garden/California-Salad-Bowl.jpeg'),
+//   'CHICKEN CAESAR': resolveMenuAsset('from-the-garden/Chicken-Caesar.jpeg'),
+//   'HARVEST SALAD': resolveMenuAsset('from-the-garden/Harvest-Salad.jpeg'),
+//   'SEARED TUNA SALAD': resolveMenuAsset('from-the-garden/Seared-Tuna-Salad.jpeg'),
+//   'SUMMER SALAD': resolveMenuAsset('from-the-garden/Summer-Salad.jpeg'),
+
+//   // SOUP
+//   'BONE BROTH & MUSHROOM SOUP': resolveMenuAsset('soup/Bone-Broth-&-Mushroom-Soup.jpeg'),
+//   'GREEN SOUP': resolveMenuAsset('soup/Green-Soup.jpeg'),
+//   'MULLIGATAWNY SOUP': resolveMenuAsset('soup/Mulligatawny-Soup.jpeg'),
+//   'TUSCAN WHITE BEAN': resolveMenuAsset('soup/Tuscan-White-Bean.jpeg'),
+
+//   // STARTERS FROM THE SEA
+//   'FISH CEVICHE SALAD': resolveMenuAsset('starters-from-the-sea/Fish-Ceviche-Salad.jpeg'),
+//   'GINGER & SESAME SALMON': resolveMenuAsset('starters-from-the-sea/Ginger-&-Sesame-Salmon.jpeg'),
+//   'TORCHED SALMON': resolveMenuAsset('starters-from-the-sea/Torched-Salmon.jpeg'),
+
+//   // STARTERS FROM THE LAND
+//   'CRISPY FRIED CAULIFLOWER': resolveMenuAsset('starters-from-the-land/Crispy-Fried-Cauliflower.jpeg'),
+//   'DRY-RUB CHICKEN WINGS': resolveMenuAsset('starters-from-the-land/Dry-Rub-Chicken-Wings.jpeg'),
+//   'MUSHROOM CEVICHE': resolveMenuAsset('starters-from-the-land/Mushroom-Ceviche.jpeg'),
+//   'SPINACH & MUSHROOM WRAP': resolveMenuAsset('starters-from-the-land/Spinach-&-Mushroom-Wrap.jpeg'),
+
+//   // STEAMED BAO BUNS
+//   'PANEER BAO': resolveMenuAsset('steamed-bao-buns/Paneer-Bao.jpeg'),
+//   'PRESSED PORK BELLY': resolveMenuAsset('steamed-bao-buns/Pressed-Pork-Belly.jpeg'),
+//   'SLOW-COOKED BEEF BRISKET': resolveMenuAsset('steamed-bao-buns/Slow-Cooked-Beef-Brisket.jpeg'),
+
+//   // BURGERS & SANDWICHES
+//   'CHICKEN & GOAT CHEESE QUESADILLA': resolveMenuAsset('burgers-and-sandwiches/Chicken-&-Goat-Cheese-Quesadilla.jpeg'),
+//   'CHICKEN KEBAB SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Chicken-Kebab-Sandwich.jpeg'),
+//   'CUBANO SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Cubano-Sandwich.jpeg'),
+//   'GIANT BURGER': resolveMenuAsset('burgers-and-sandwiches/Giant-Burger.jpeg'),
+//   'GRILLED TOFU & VEGGIE SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Grilled-Tofu-&-Veggie-Sandwich.jpeg'),
+//   'HARVEST BRISKET BURGER': resolveMenuAsset('burgers-and-sandwiches/Harvest-Brisket-Burger.jpeg'),
+//   'HARVEST CLUB SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Harvest-Club-Sandwich.jpeg'),
+//   'KOREAN FRIED MUSHROOM TACOS': resolveMenuAsset('burgers-and-sandwiches/Korean-Fried-Mushroom-Tacos.jpeg'),
+//   'PICANHA STEAK SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Picanha-Steak-Sandwich.jpeg'),
+//   'PROSCIUTTO OPEN SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Prosciutto-Open-Sandwich.jpeg'),
+//   'PULLED PORK & CARAMELIZED ONION': resolveMenuAsset('burgers-and-sandwiches/Pulled-Pork-&-Caramelized-Onion.jpeg'),
+
+//   // PASTA
+//   'BACON RIGATONI': resolveMenuAsset('pasta/Bacon-Rigatoni.jpeg'),
+//   'BEEF CARBONARA': resolveMenuAsset('pasta/Beef-Carbonara.jpeg'),
+//   'BUTTERNUT & SAGE RAVIOLI': resolveMenuAsset('pasta/Butternut-&-Sage-Ravioli.jpeg'),
+//   'SPAGHETTI CARBONARA': resolveMenuAsset('pasta/Spaghetti-Carbonara.jpeg'),
+//   'TRADIZIONALE': resolveMenuAsset('pasta/Tradizionale.jpeg'),
+
+//   // MAINS FROM THE LAND
+//   'ASH-ROASTED CHICKEN ESPETADA': resolveMenuAsset('mains-from-the-land/Ash-Roasted-Chicken-Espetada.jpeg'),
+//   'CHIMICHURRI CHARRED CAULIFLOWER STEAK': resolveMenuAsset('mains-from-the-land/Chimichurri-Charred-Cauliflower-Steak.jpeg'),
+//   'GLAZED LAMB STEAKS': resolveMenuAsset('mains-from-the-land/Glazed-Lamb-Steaks.jpeg'),
+//   'HERB CRUSTED LAMB SHANK': resolveMenuAsset('mains-from-the-land/Herb-Crusted-Lamb-Shank.jpeg'),
+//   'OSTRICH WELLINGTON': resolveMenuAsset('mains-from-the-land/Ostrich-Wellington.jpeg'),
+//   'PERSIAN LAMB KEBAB': resolveMenuAsset('mains-from-the-land/Persian-Lamb-Kebab.jpeg'),
+//   'ROASTED PORK BELLY': resolveMenuAsset('mains-from-the-land/Roasted-Pork-Belly.jpeg'),
+//   'SMOKED BEEF BRISKET': resolveMenuAsset('mains-from-the-land/Smoked-Beef-Brisket.jpeg'),
+//   'VEGETABLE KEBAB': resolveMenuAsset('mains-from-the-land/Vegetable-Kebab.jpeg'),
+//   'WHOLE ROAST BABY CHICKEN': resolveMenuAsset('mains-from-the-land/Whole-Roast-Baby-Chicken.jpeg'),
+//   'ZUCCHINI INVOLTINI': resolveMenuAsset('mains-from-the-land/Zucchini-Involtini.jpeg'),
+
+//   // MAINS FROM THE SEA
+//   'CATCH OF THE DAY': resolveMenuAsset('mains-from-the-sea/Catch-of-the-Day.jpeg'),
+//   'FISH + CHIPS': resolveMenuAsset('mains-from-the-sea/Fish-+-Chips.jpeg'),
+//   'FRITTO MISTO': resolveMenuAsset('mains-from-the-sea/Fritto-Misto.jpeg'),
+//   'OLIVE OIL ROASTED SALMON': resolveMenuAsset('mains-from-the-sea/Olive-Oil-Roasted-Salmon.jpeg'),
+
+//   // GRILLS
+//   'DRY AGED PORK CHOPS': resolveMenuAsset('grills/DRY-AGED-PORK-CHOPS.jpeg'),
+//   'FARMER MAX\' CHICKEN': resolveMenuAsset('grills/Farmer-Max\'-Chicken.jpeg'),
+//   'GRILLED JUMBO PRAWNS': resolveMenuAsset('grills/GRILLED-JUMBO-PRAWNS.jpeg'),
+//   'GRILLED RIB RACK': resolveMenuAsset('grills/GRILLED-RIB-RACK.jpeg'),
+//   'MEAT LOVERS PLATTER': resolveMenuAsset('grills/MEAT-LOVERS-PLATTER.jpeg'),
+//   'MIXED SEAFOOD PLATTER': resolveMenuAsset('grills/MIXED-SEAFOOD-PLATTER.jpeg'),
+//   // Note: NEW YORK STEAK has 2 variants — handled by nameEncounterCounter in getMenuItemImage
+//   'RIBEYE': resolveMenuAsset('grills/RIBEYE.jpeg'),
+//   'SURF & TURF': resolveMenuAsset('grills/SURF-&-TURF.jpeg'),
+//   'T-BONE STEAK': resolveMenuAsset('grills/T-BONE-STEAK.jpeg'),
+//   'TOMAHAWK STEAK': resolveMenuAsset('grills/TOMAHAWK-STEAK.jpeg'),
+
+//   // SIDES
+//   'GARLIC, PAPRIKA, CUMIN & CORIANDER FRIES': resolveMenuAsset('sides/Garlic,-Paprika,-Cumin-&-Coriander-Fries.jpeg'),
+//   'OREGANO, ROSEMARY, GARLIC, CHEESE & ONION FRIES': resolveMenuAsset('sides/Oregano,-Rosemary,-Garlic,-Cheese-&-Onion-Fries.jpeg'),
+//   'SPICY DEHYDRATED PICKLED FRIES': resolveMenuAsset('sides/Spicy-Dehydrated-Pickled-Fries.jpeg'),
+
+//   // CHILDREN'S MENU
+//   'BREADED CHICKEN BREAST': resolveMenuAsset('childrens-menu/BREADED-CHICKEN-BREAST.jpeg'),
+//   'GRILLED FISH FILLET': resolveMenuAsset('childrens-menu/GRILLED-FISH-FILLET.jpeg'),
+//   'PAN FRIED BEEF PATTY': resolveMenuAsset('childrens-menu/PAN-FRIED-BEEF-PATTY.jpeg'),
+//   'POTATO GNOCCHI': resolveMenuAsset('childrens-menu/POTATO-GNOCCHI.jpeg'),
+//   'STIR FRIED NOODLES': resolveMenuAsset('childrens-menu/STIR-FRIED-NOODLES.jpeg'),
+//   'VANILLA ICE CREAM': resolveMenuAsset('childrens-menu/VANILLA-ICE-CREAM.jpeg'),
+
+//   // DESSERTS
+//   'BASQUE CHEESECAKE': resolveMenuAsset('desserts/Basque-Cheesecake.jpeg'),
+//   'CHOCOLATE OVERLOAD': resolveMenuAsset('desserts/Chocolate-Overload.jpeg'),
+//   'CYCLIC CHURROS': resolveMenuAsset('desserts/Cyclic-Churros.jpeg'),
+//   'FRESH FRUIT SALAD': resolveMenuAsset('desserts/Fresh-Fruit-Salad.jpeg'),
+//   'ICE CREAM OF THE DAY': resolveMenuAsset('desserts/Ice-Cream-of-the-Day.jpeg'),
+//   'LAVENDER PARFAIT': resolveMenuAsset('desserts/Lavender-Parfait.jpeg'),
+//   'SORBET OF THE DAY': resolveMenuAsset('desserts/Sorbet-of-the-Day.jpeg'),
+//   'VANILLA MILLEFEUILLE': resolveMenuAsset('desserts/Vanilla-Millefeuille.jpeg'),
+// };
+
+// Indian Food - Individual Dish Images
 const ITEM_IMAGES: Record<string, string> = {
-  // FROM THE GARDEN
-  'AGED STEAK & BRIE': resolveMenuAsset('from-the-garden/Aged-Steak-&-Brie-Salad.jpeg'),
-  'BURRATA SALAD': resolveMenuAsset('from-the-garden/Burrata-Salad.jpeg'),
-  'CALIFORNIA SALAD BOWL': resolveMenuAsset('from-the-garden/California-Salad-Bowl.jpeg'),
-  'CHICKEN CAESAR': resolveMenuAsset('from-the-garden/Chicken-Caesar.jpeg'),
-  'HARVEST SALAD': resolveMenuAsset('from-the-garden/Harvest-Salad.jpeg'),
-  'SEARED TUNA SALAD': resolveMenuAsset('from-the-garden/Seared-Tuna-Salad.jpeg'),
-  'SUMMER SALAD': resolveMenuAsset('from-the-garden/Summer-Salad.jpeg'),
+  // RICE
+  'CHICKEN BIRYANI': resolveMenuAsset('indian-food/rice/chicken-biryani.png'),
+  'JEERA RICE': resolveMenuAsset('indian-food/rice/jeera-rice.png'),
+  'PANEER PULAO': resolveMenuAsset('indian-food/rice/paneer-pulao.png'),
+  'STEAMED RICE': resolveMenuAsset('indian-food/rice/steamed-rice.png'),
+  'VEG BIRYANI': resolveMenuAsset('indian-food/rice/veg-biryani.png'),
 
-  // SOUP
-  'BONE BROTH & MUSHROOM SOUP': resolveMenuAsset('soup/Bone-Broth-&-Mushroom-Soup.jpeg'),
-  'GREEN SOUP': resolveMenuAsset('soup/Green-Soup.jpeg'),
-  'MULLIGATAWNY SOUP': resolveMenuAsset('soup/Mulligatawny-Soup.jpeg'),
-  'TUSCAN WHITE BEAN': resolveMenuAsset('soup/Tuscan-White-Bean.jpeg'),
+  // BREAD
+  'BUTTER NAAN': resolveMenuAsset('indian-food/bread/butter-naan.png'),
+  'CHEESE KULCHA': resolveMenuAsset('indian-food/bread/cheese-kulcha.png'),
+  'GARLIC NAAN': resolveMenuAsset('indian-food/bread/garlic-naan.png'),
+  'LACCHA PARATHA': resolveMenuAsset('indian-food/bread/lachha-paratha.png'),
+  'TANDOORI ROTI': resolveMenuAsset('indian-food/bread/tandoori-roti.png'),
 
-  // STARTERS FROM THE SEA
-  'FISH CEVICHE SALAD': resolveMenuAsset('starters-from-the-sea/Fish-Ceviche-Salad.jpeg'),
-  'GINGER & SESAME SALMON': resolveMenuAsset('starters-from-the-sea/Ginger-&-Sesame-Salmon.jpeg'),
-  'TORCHED SALMON': resolveMenuAsset('starters-from-the-sea/Torched-Salmon.jpeg'),
+  // GRAVY
+  'BUTTER CHICKEN': resolveMenuAsset('indian-food/gravy/butter-chicken.png'),
+  'DAL TADKA': resolveMenuAsset('indian-food/gravy/dal-tadka.png'),
+  'KADAI PANEER': resolveMenuAsset('indian-food/gravy/kadai-paneer.png'),
+  'PANEER BUTTER MASALA': resolveMenuAsset('indian-food/gravy/paneer-butter-masala.png'),
 
-  // STARTERS FROM THE LAND
-  'CRISPY FRIED CAULIFLOWER': resolveMenuAsset('starters-from-the-land/Crispy-Fried-Cauliflower.jpeg'),
-  'DRY-RUB CHICKEN WINGS': resolveMenuAsset('starters-from-the-land/Dry-Rub-Chicken-Wings.jpeg'),
-  'MUSHROOM CEVICHE': resolveMenuAsset('starters-from-the-land/Mushroom-Ceviche.jpeg'),
-  'SPINACH & MUSHROOM WRAP': resolveMenuAsset('starters-from-the-land/Spinach-&-Mushroom-Wrap.jpeg'),
+  // DRY VEG
+  'ALOO GOBI': resolveMenuAsset('indian-food/dry-veg/aloo-gobi.png'),
+  'BHINDI MASALA': resolveMenuAsset('indian-food/dry-veg/bhindi-masala.png'),
+  'JEERA ALOO': resolveMenuAsset('indian-food/dry-veg/jeera-aloo.png'),
+  'VEG KOLHAPURI': resolveMenuAsset('indian-food/dry-veg/veg-kolhapuri.png'),
 
-  // STEAMED BAO BUNS
-  'PANEER BAO': resolveMenuAsset('steamed-bao-buns/Paneer-Bao.jpeg'),
-  'PRESSED PORK BELLY': resolveMenuAsset('steamed-bao-buns/Pressed-Pork-Belly.jpeg'),
-  'SLOW-COOKED BEEF BRISKET': resolveMenuAsset('steamed-bao-buns/Slow-Cooked-Beef-Brisket.jpeg'),
+  // STARTER
+  'PANEER TIKKA': resolveMenuAsset('indian-food/starter/paneer-tikka.png'),
+  'VEG MANCHURIAN': resolveMenuAsset('indian-food/starter/veg-manchurian.png'),
+  'CHICKEN TIKKA': resolveMenuAsset('indian-food/starter/chicken-tikka.png'),
+  'HARA BHARA KEBAB': resolveMenuAsset('indian-food/starter/hara-bhara-kebab.png'),
+  'CRISPY CORN': resolveMenuAsset('indian-food/starter/crispy-corn.png'),
 
-  // BURGERS & SANDWICHES
-  'CHICKEN & GOAT CHEESE QUESADILLA': resolveMenuAsset('burgers-and-sandwiches/Chicken-&-Goat-Cheese-Quesadilla.jpeg'),
-  'CHICKEN KEBAB SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Chicken-Kebab-Sandwich.jpeg'),
-  'CUBANO SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Cubano-Sandwich.jpeg'),
-  'GIANT BURGER': resolveMenuAsset('burgers-and-sandwiches/Giant-Burger.jpeg'),
-  'GRILLED TOFU & VEGGIE SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Grilled-Tofu-&-Veggie-Sandwich.jpeg'),
-  'HARVEST BRISKET BURGER': resolveMenuAsset('burgers-and-sandwiches/Harvest-Brisket-Burger.jpeg'),
-  'HARVEST CLUB SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Harvest-Club-Sandwich.jpeg'),
-  'KOREAN FRIED MUSHROOM TACOS': resolveMenuAsset('burgers-and-sandwiches/Korean-Fried-Mushroom-Tacos.jpeg'),
-  'PICANHA STEAK SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Picanha-Steak-Sandwich.jpeg'),
-  'PROSCIUTTO OPEN SANDWICH': resolveMenuAsset('burgers-and-sandwiches/Prosciutto-Open-Sandwich.jpeg'),
-  'PULLED PORK & CARAMELIZED ONION': resolveMenuAsset('burgers-and-sandwiches/Pulled-Pork-&-Caramelized-Onion.jpeg'),
+  // DESSERT
+  'GULAB JAMUN': resolveMenuAsset('indian-food/dessert/gulab-jamun.png'),
+  'RASMALAI': resolveMenuAsset('indian-food/dessert/rasmalai.png'),
+  'CHOCOLATE BROWNIE': resolveMenuAsset('indian-food/dessert/chocolate-brownie.png'),
+  'MALAI KULFI': resolveMenuAsset('indian-food/dessert/malai-kulfi.png'),
 
-  // PASTA
-  'BACON RIGATONI': resolveMenuAsset('pasta/Bacon-Rigatoni.jpeg'),
-  'BEEF CARBONARA': resolveMenuAsset('pasta/Beef-Carbonara.jpeg'),
-  'BUTTERNUT & SAGE RAVIOLI': resolveMenuAsset('pasta/Butternut-&-Sage-Ravioli.jpeg'),
-  'SPAGHETTI CARBONARA': resolveMenuAsset('pasta/Spaghetti-Carbonara.jpeg'),
-  'TRADIZIONALE': resolveMenuAsset('pasta/Tradizionale.jpeg'),
+  // BEVERAGES
+  'FRESH LIME SODA': resolveMenuAsset('indian-food/beverages/fresh-lime-soda.png'),
+  'MASALA CHAAS': resolveMenuAsset('indian-food/beverages/masala-chaas.png'),
+  'MANGO LASSI': resolveMenuAsset('indian-food/beverages/mango-lassi.png'),
+  'COLD COFFEE': resolveMenuAsset('indian-food/beverages/cold-coffee.png'),
 
-  // MAINS FROM THE LAND
-  'ASH-ROASTED CHICKEN ESPETADA': resolveMenuAsset('mains-from-the-land/Ash-Roasted-Chicken-Espetada.jpeg'),
-  'CHIMICHURRI CHARRED CAULIFLOWER STEAK': resolveMenuAsset('mains-from-the-land/Chimichurri-Charred-Cauliflower-Steak.jpeg'),
-  'GLAZED LAMB STEAKS': resolveMenuAsset('mains-from-the-land/Glazed-Lamb-Steaks.jpeg'),
-  'HERB CRUSTED LAMB SHANK': resolveMenuAsset('mains-from-the-land/Herb-Crusted-Lamb-Shank.jpeg'),
-  'OSTRICH WELLINGTON': resolveMenuAsset('mains-from-the-land/Ostrich-Wellington.jpeg'),
-  'PERSIAN LAMB KEBAB': resolveMenuAsset('mains-from-the-land/Persian-Lamb-Kebab.jpeg'),
-  'ROASTED PORK BELLY': resolveMenuAsset('mains-from-the-land/Roasted-Pork-Belly.jpeg'),
-  'SMOKED BEEF BRISKET': resolveMenuAsset('mains-from-the-land/Smoked-Beef-Brisket.jpeg'),
-  'VEGETABLE KEBAB': resolveMenuAsset('mains-from-the-land/Vegetable-Kebab.jpeg'),
-  'WHOLE ROAST BABY CHICKEN': resolveMenuAsset('mains-from-the-land/Whole-Roast-Baby-Chicken.jpeg'),
-  'ZUCCHINI INVOLTINI': resolveMenuAsset('mains-from-the-land/Zucchini-Involtini.jpeg'),
-
-  // MAINS FROM THE SEA
-  'CATCH OF THE DAY': resolveMenuAsset('mains-from-the-sea/Catch-of-the-Day.jpeg'),
-  'FISH + CHIPS': resolveMenuAsset('mains-from-the-sea/Fish-+-Chips.jpeg'),
-  'FRITTO MISTO': resolveMenuAsset('mains-from-the-sea/Fritto-Misto.jpeg'),
-  'OLIVE OIL ROASTED SALMON': resolveMenuAsset('mains-from-the-sea/Olive-Oil-Roasted-Salmon.jpeg'),
-
-  // GRILLS
-  'DRY AGED PORK CHOPS': resolveMenuAsset('grills/DRY-AGED-PORK-CHOPS.jpeg'),
-  'FARMER MAX\' CHICKEN': resolveMenuAsset('grills/Farmer-Max\'-Chicken.jpeg'),
-  'GRILLED JUMBO PRAWNS': resolveMenuAsset('grills/GRILLED-JUMBO-PRAWNS.jpeg'),
-  'GRILLED RIB RACK': resolveMenuAsset('grills/GRILLED-RIB-RACK.jpeg'),
-  'MEAT LOVERS PLATTER': resolveMenuAsset('grills/MEAT-LOVERS-PLATTER.jpeg'),
-  'MIXED SEAFOOD PLATTER': resolveMenuAsset('grills/MIXED-SEAFOOD-PLATTER.jpeg'),
-  // Note: NEW YORK STEAK has 2 variants — handled by nameEncounterCounter in getMenuItemImage
-  'RIBEYE': resolveMenuAsset('grills/RIBEYE.jpeg'),
-  'SURF & TURF': resolveMenuAsset('grills/SURF-&-TURF.jpeg'),
-  'T-BONE STEAK': resolveMenuAsset('grills/T-BONE-STEAK.jpeg'),
-  'TOMAHAWK STEAK': resolveMenuAsset('grills/TOMAHAWK-STEAK.jpeg'),
-
-  // SIDES
-  'GARLIC, PAPRIKA, CUMIN & CORIANDER FRIES': resolveMenuAsset('sides/Garlic,-Paprika,-Cumin-&-Coriander-Fries.jpeg'),
-  'OREGANO, ROSEMARY, GARLIC, CHEESE & ONION FRIES': resolveMenuAsset('sides/Oregano,-Rosemary,-Garlic,-Cheese-&-Onion-Fries.jpeg'),
-  'SPICY DEHYDRATED PICKLED FRIES': resolveMenuAsset('sides/Spicy-Dehydrated-Pickled-Fries.jpeg'),
-
-  // CHILDREN'S MENU
-  'BREADED CHICKEN BREAST': resolveMenuAsset('childrens-menu/BREADED-CHICKEN-BREAST.jpeg'),
-  'GRILLED FISH FILLET': resolveMenuAsset('childrens-menu/GRILLED-FISH-FILLET.jpeg'),
-  'PAN FRIED BEEF PATTY': resolveMenuAsset('childrens-menu/PAN-FRIED-BEEF-PATTY.jpeg'),
-  'POTATO GNOCCHI': resolveMenuAsset('childrens-menu/POTATO-GNOCCHI.jpeg'),
-  'STIR FRIED NOODLES': resolveMenuAsset('childrens-menu/STIR-FRIED-NOODLES.jpeg'),
-  'VANILLA ICE CREAM': resolveMenuAsset('childrens-menu/VANILLA-ICE-CREAM.jpeg'),
-
-  // DESSERTS
-  'BASQUE CHEESECAKE': resolveMenuAsset('desserts/Basque-Cheesecake.jpeg'),
-  'CHOCOLATE OVERLOAD': resolveMenuAsset('desserts/Chocolate-Overload.jpeg'),
-  'CYCLIC CHURROS': resolveMenuAsset('desserts/Cyclic-Churros.jpeg'),
-  'FRESH FRUIT SALAD': resolveMenuAsset('desserts/Fresh-Fruit-Salad.jpeg'),
-  'ICE CREAM OF THE DAY': resolveMenuAsset('desserts/Ice-Cream-of-the-Day.jpeg'),
-  'LAVENDER PARFAIT': resolveMenuAsset('desserts/Lavender-Parfait.jpeg'),
-  'SORBET OF THE DAY': resolveMenuAsset('desserts/Sorbet-of-the-Day.jpeg'),
-  'VANILLA MILLEFEUILLE': resolveMenuAsset('desserts/Vanilla-Millefeuille.jpeg'),
+  // MORE ITEMS
+  'MASALA DOSA': resolveMenuAsset('indian-food/more-items/masala-dosa.png'),
+  'VEG HAKKA NOODLES': resolveMenuAsset('indian-food/more-items/veg-hakka-noodles.png'),
+  'IDLI SAMBAR': resolveMenuAsset('indian-food/more-items/idli-sambar.png'),
+  'PAV BHAJI': resolveMenuAsset('indian-food/more-items/pav-bhaji.png'),
 };
 
 // Two variants for 'New York Steak' — alternated per render cycle
@@ -162,28 +229,33 @@ const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63
  */
 export function getCategoryImage(categoryName: string): string {
   const normalized = categoryName.trim().toUpperCase();
+  if (CATEGORY_IMAGES[normalized]) return CATEGORY_IMAGES[normalized];
 
-  // Robust matching for keywords
-  if (normalized.includes('GARDEN') || normalized.includes('SALAD')) return CATEGORY_IMAGES['FROM THE GARDEN'];
-  if (normalized.includes('SOUP')) return CATEGORY_IMAGES['SOUP'];
-  if (normalized.includes('BAO')) return CATEGORY_IMAGES['STEAMED BAO BUNS'];
-  if (normalized.includes('BURGER') || normalized.includes('SANDWICH')) return CATEGORY_IMAGES['BURGERS & SANDWICHES'];
-  if (normalized.includes('PASTA')) return CATEGORY_IMAGES['PASTA'];
-  if (normalized.includes('GRILL')) return CATEGORY_IMAGES['GRILLS'];
-  if (normalized.includes('SIDE')) return CATEGORY_IMAGES['SIDES'];
-  if (normalized.includes('DESSERT')) return CATEGORY_IMAGES['DESSERTS'];
-  if (normalized.includes('CHILD') || normalized.includes('KID')) return CATEGORY_IMAGES["CHILDREN'S MENU"];
-  if (normalized.includes('BESTSELLER')) return CATEGORY_IMAGES['BESTSELLER'];
-  if (normalized.includes('CHEF') || normalized.includes('SPECIAL') || normalized.includes('RECOMMENDATION')) return CATEGORY_IMAGES['CHEF SPECIAL'];
+  // Robust matching for keywords (always fall back to FALLBACK_IMAGE if mapping absent)
+  if (normalized.includes('GARDEN') || normalized.includes('SALAD')) return CATEGORY_IMAGES['FROM THE GARDEN'] || FALLBACK_IMAGE;
+  if (normalized.includes('SOUP')) return CATEGORY_IMAGES['SOUP'] || FALLBACK_IMAGE;
+  if (normalized.includes('BAO')) return CATEGORY_IMAGES['STEAMED BAO BUNS'] || FALLBACK_IMAGE;
+  if (normalized.includes('BURGER') || normalized.includes('SANDWICH')) return CATEGORY_IMAGES['BURGERS & SANDWICHES'] || FALLBACK_IMAGE;
+  if (normalized.includes('PASTA')) return CATEGORY_IMAGES['PASTA'] || FALLBACK_IMAGE;
+  if (normalized.includes('GRILL')) return CATEGORY_IMAGES['GRILLS'] || FALLBACK_IMAGE;
+  if (normalized.includes('SIDE')) return CATEGORY_IMAGES['SIDES'] || FALLBACK_IMAGE;
+  if (normalized.includes('DESSERT')) return CATEGORY_IMAGES['DESSERT'] || FALLBACK_IMAGE;
+  if (normalized.includes('CHILD') || normalized.includes('KID')) return CATEGORY_IMAGES["CHILDREN'S MENU"] || FALLBACK_IMAGE;
+  if (normalized.includes('BESTSELLER')) return CATEGORY_IMAGES['BESTSELLER'] || FALLBACK_IMAGE;
+  if (normalized.includes('CHEF') || normalized.includes('SPECIAL') || normalized.includes('RECOMMENDATION')) return CATEGORY_IMAGES['CHEF SPECIAL'] || FALLBACK_IMAGE;
 
   // Handle Land/Sea starters vs mains
   if (normalized.includes('LAND')) {
-    if (normalized.includes('START') || normalized.includes('APPETIZER') || !normalized.includes('MAIN')) return CATEGORY_IMAGES['STARTERS FROM THE LAND'];
-    return CATEGORY_IMAGES['MAINS FROM THE LAND'];
+    if (normalized.includes('START') || normalized.includes('APPETIZER') || !normalized.includes('MAIN')) {
+      return CATEGORY_IMAGES['STARTERS FROM THE LAND'] || FALLBACK_IMAGE;
+    }
+    return CATEGORY_IMAGES['MAINS FROM THE LAND'] || FALLBACK_IMAGE;
   }
   if (normalized.includes('SEA')) {
-    if (normalized.includes('START') || normalized.includes('APPETIZER') || !normalized.includes('MAIN')) return CATEGORY_IMAGES['STARTERS FROM THE SEA'];
-    return CATEGORY_IMAGES['MAINS FROM THE SEA'];
+    if (normalized.includes('START') || normalized.includes('APPETIZER') || !normalized.includes('MAIN')) {
+      return CATEGORY_IMAGES['STARTERS FROM THE SEA'] || FALLBACK_IMAGE;
+    }
+    return CATEGORY_IMAGES['MAINS FROM THE SEA'] || FALLBACK_IMAGE;
   }
 
   return CATEGORY_IMAGES[normalized] || CATEGORY_IMAGES[categoryName] || FALLBACK_IMAGE;

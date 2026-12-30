@@ -122,7 +122,7 @@ export default function HomeScreen() {
                 description: item.Item_Description || item.description || '',
                 price: parseFloat(String(item.Current_Price || item.price || 0).replace(/,/g, "")),
                 category: item.Item_Category || category || 'Other',
-                image: getMenuItemImage(item),
+                image: getMenuItemImage({ ...item, category }),
                 isVeg: String(item.Is_Veg || item.isVeg).toLowerCase() === 'true',
                 rating: 4.5,
                 ratingCount: 10,
