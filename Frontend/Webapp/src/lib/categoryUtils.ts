@@ -38,14 +38,14 @@ function resolveMenuAsset(relativePath: string): string {
 // };
 
 const CATEGORY_IMAGES: Record<string, string> = {
-  'RICE': resolveMenuAsset('indian-food/rice/rice-category.png'),
-  'BREAD': resolveMenuAsset('indian-food/bread/bread-category.png'),
-  'GRAVY': resolveMenuAsset('indian-food/gravy/gravy-category.png'),
-  'DRY VEG': resolveMenuAsset('indian-food/dry-veg/dry-veg-category.png'),
-  'STARTER': resolveMenuAsset('indian-food/starter/starter-category.png'),
-  'DESSERT': resolveMenuAsset('indian-food/dessert/dessert-category.png'),
-  'BEVERAGES': resolveMenuAsset('indian-food/beverages/beverages-category.png'),
-  'MORE ITEMS': resolveMenuAsset('indian-food/more-items/more-items-category.png'),
+  'RICE': resolveMenuAsset('indian-food/rice/rice-category.webp'),
+  'BREAD': resolveMenuAsset('indian-food/bread/bread-category.webp'),
+  'GRAVY': resolveMenuAsset('indian-food/gravy/gravy-category.webp'),
+  'DRY VEG': resolveMenuAsset('indian-food/dry-veg/dry-veg-category.webp'),
+  'STARTER': resolveMenuAsset('indian-food/starter/starter-category.webp'),
+  'DESSERT': resolveMenuAsset('indian-food/dessert/dessert-category.webp'),
+  'BEVERAGES': resolveMenuAsset('indian-food/beverages/beverages-category.webp'),
+  'MORE ITEMS': resolveMenuAsset('indian-food/more-items/more-items-category.webp'),
   'BESTSELLER': resolveMenuAsset('recommendations/bestseller.jpeg'),
   'CHEF SPECIAL': resolveMenuAsset('recommendations/chef-special.jpeg'),
 };
@@ -162,55 +162,55 @@ const CATEGORY_IMAGES: Record<string, string> = {
 // Indian Food - Individual Dish Images
 const ITEM_IMAGES: Record<string, string> = {
   // RICE
-  'CHICKEN BIRYANI': resolveMenuAsset('indian-food/rice/chicken-biryani.png'),
-  'JEERA RICE': resolveMenuAsset('indian-food/rice/jeera-rice.png'),
-  'PANEER PULAO': resolveMenuAsset('indian-food/rice/paneer-pulao.png'),
-  'STEAMED RICE': resolveMenuAsset('indian-food/rice/steamed-rice.png'),
-  'VEG BIRYANI': resolveMenuAsset('indian-food/rice/veg-biryani.png'),
+  'CHICKEN BIRYANI': resolveMenuAsset('indian-food/rice/chicken-biryani.webp'),
+  'JEERA RICE': resolveMenuAsset('indian-food/rice/jeera-rice.webp'),
+  'PANEER PULAO': resolveMenuAsset('indian-food/rice/paneer-pulao.webp'),
+  'STEAMED RICE': resolveMenuAsset('indian-food/rice/steamed-rice.webp'),
+  'VEG BIRYANI': resolveMenuAsset('indian-food/rice/veg-biryani.webp'),
 
   // BREAD
-  'BUTTER NAAN': resolveMenuAsset('indian-food/bread/butter-naan.png'),
-  'CHEESE KULCHA': resolveMenuAsset('indian-food/bread/cheese-kulcha.png'),
-  'GARLIC NAAN': resolveMenuAsset('indian-food/bread/garlic-naan.png'),
-  'LACCHA PARATHA': resolveMenuAsset('indian-food/bread/lachha-paratha.png'),
-  'TANDOORI ROTI': resolveMenuAsset('indian-food/bread/tandoori-roti.png'),
+  'BUTTER NAAN': resolveMenuAsset('indian-food/bread/butter-naan.webp'),
+  'CHEESE KULCHA': resolveMenuAsset('indian-food/bread/cheese-kulcha.webp'),
+  'GARLIC NAAN': resolveMenuAsset('indian-food/bread/garlic-naan.webp'),
+  'LACCHA PARATHA': resolveMenuAsset('indian-food/bread/lachha-paratha.webp'),
+  'TANDOORI ROTI': resolveMenuAsset('indian-food/bread/tandoori-roti.webp'),
 
   // GRAVY
-  'BUTTER CHICKEN': resolveMenuAsset('indian-food/gravy/butter-chicken.png'),
-  'DAL TADKA': resolveMenuAsset('indian-food/gravy/dal-tadka.png'),
-  'KADAI PANEER': resolveMenuAsset('indian-food/gravy/kadai-paneer.png'),
-  'PANEER BUTTER MASALA': resolveMenuAsset('indian-food/gravy/paneer-butter-masala.png'),
+  'BUTTER CHICKEN': resolveMenuAsset('indian-food/gravy/butter-chicken.webp'),
+  'DAL TADKA': resolveMenuAsset('indian-food/gravy/dal-tadka.webp'),
+  'KADAI PANEER': resolveMenuAsset('indian-food/gravy/kadai-paneer.webp'),
+  'PANEER BUTTER MASALA': resolveMenuAsset('indian-food/gravy/paneer-butter-masala.webp'),
 
   // DRY VEG
-  'ALOO GOBI': resolveMenuAsset('indian-food/dry-veg/aloo-gobi.png'),
-  'BHINDI MASALA': resolveMenuAsset('indian-food/dry-veg/bhindi-masala.png'),
-  'JEERA ALOO': resolveMenuAsset('indian-food/dry-veg/jeera-aloo.png'),
-  'VEG KOLHAPURI': resolveMenuAsset('indian-food/dry-veg/veg-kolhapuri.png'),
+  'ALOO GOBI': resolveMenuAsset('indian-food/dry-veg/aloo-gobi.webp'),
+  'BHINDI MASALA': resolveMenuAsset('indian-food/dry-veg/bhindi-masala.webp'),
+  'JEERA ALOO': resolveMenuAsset('indian-food/dry-veg/jeera-aloo.webp'),
+  'VEG KOLHAPURI': resolveMenuAsset('indian-food/dry-veg/veg-kolhapuri.webp'),
 
   // STARTER
-  'PANEER TIKKA': resolveMenuAsset('indian-food/starter/paneer-tikka.png'),
-  'VEG MANCHURIAN': resolveMenuAsset('indian-food/starter/veg-manchurian.png'),
-  'CHICKEN TIKKA': resolveMenuAsset('indian-food/starter/chicken-tikka.png'),
-  'HARA BHARA KEBAB': resolveMenuAsset('indian-food/starter/hara-bhara-kebab.png'),
-  'CRISPY CORN': resolveMenuAsset('indian-food/starter/crispy-corn.png'),
+  'PANEER TIKKA': resolveMenuAsset('indian-food/starter/paneer-tikka.webp'),
+  'VEG MANCHURIAN': resolveMenuAsset('indian-food/starter/veg-manchurian.webp'),
+  'CHICKEN TIKKA': resolveMenuAsset('indian-food/starter/chicken-tikka.webp'),
+  'HARA BHARA KEBAB': resolveMenuAsset('indian-food/starter/hara-bhara-kebab.webp'),
+  'CRISPY CORN': resolveMenuAsset('indian-food/starter/crispy-corn.webp'),
 
   // DESSERT
-  'GULAB JAMUN': resolveMenuAsset('indian-food/dessert/gulab-jamun.png'),
-  'RASMALAI': resolveMenuAsset('indian-food/dessert/rasmalai.png'),
-  'CHOCOLATE BROWNIE': resolveMenuAsset('indian-food/dessert/chocolate-brownie.png'),
-  'MALAI KULFI': resolveMenuAsset('indian-food/dessert/malai-kulfi.png'),
+  'GULAB JAMUN': resolveMenuAsset('indian-food/dessert/gulab-jamun.webp'),
+  'RASMALAI': resolveMenuAsset('indian-food/dessert/rasmalai.webp'),
+  'CHOCOLATE BROWNIE': resolveMenuAsset('indian-food/dessert/chocolate-brownie.webp'),
+  'MALAI KULFI': resolveMenuAsset('indian-food/dessert/malai-kulfi.webp'),
 
   // BEVERAGES
-  'FRESH LIME SODA': resolveMenuAsset('indian-food/beverages/fresh-lime-soda.png'),
-  'MASALA CHAAS': resolveMenuAsset('indian-food/beverages/masala-chaas.png'),
-  'MANGO LASSI': resolveMenuAsset('indian-food/beverages/mango-lassi.png'),
-  'COLD COFFEE': resolveMenuAsset('indian-food/beverages/cold-coffee.png'),
+  'FRESH LIME SODA': resolveMenuAsset('indian-food/beverages/fresh-lime-soda.webp'),
+  'MASALA CHAAS': resolveMenuAsset('indian-food/beverages/masala-chaas.webp'),
+  'MANGO LASSI': resolveMenuAsset('indian-food/beverages/mango-lassi.webp'),
+  'COLD COFFEE': resolveMenuAsset('indian-food/beverages/cold-coffee.webp'),
 
   // MORE ITEMS
-  'MASALA DOSA': resolveMenuAsset('indian-food/more-items/masala-dosa.png'),
-  'VEG HAKKA NOODLES': resolveMenuAsset('indian-food/more-items/veg-hakka-noodles.png'),
-  'IDLI SAMBAR': resolveMenuAsset('indian-food/more-items/idli-sambar.png'),
-  'PAV BHAJI': resolveMenuAsset('indian-food/more-items/pav-bhaji.png'),
+  'MASALA DOSA': resolveMenuAsset('indian-food/more-items/masala-dosa.webp'),
+  'VEG HAKKA NOODLES': resolveMenuAsset('indian-food/more-items/veg-hakka-noodles.webp'),
+  'IDLI SAMBAR': resolveMenuAsset('indian-food/more-items/idli-sambar.webp'),
+  'PAV BHAJI': resolveMenuAsset('indian-food/more-items/pav-bhaji.webp'),
 };
 
 // Two variants for 'New York Steak' — alternated per render cycle

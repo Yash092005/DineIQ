@@ -38,6 +38,8 @@ export default function BestsellerRow({ item, rank, source = "Bestsellers" }: Be
         <img
           src={item.image}
           alt={item.name}
+          loading="lazy"
+          decoding="async"
           className="w-full h-full object-cover"
         />
       </div>
