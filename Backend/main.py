@@ -7,6 +7,7 @@
 # import startup  # This decodes Base64 credentials if on Render
 
 from sqliteDB.seed_demo_menu import seed_demo_menu
+from sqliteDB.seed_master import provision_master
 from config import GOOGLE_SHEETS_SYNC
 from services.dependencies import sqlite_db
 from routes.kitchen import kitchen_router, _ensure_kitchen_columns
@@ -35,6 +36,35 @@ load_dotenv()
 # Import Routers and Services
 
 
+def _bootstrap_master_from_env() -> None:
+    """
+    Opt-in, idempotent Master bootstrap controlled by environment variables.
+    Runs only when all three variables are set. Never logs PII, OTPs, or secrets.
+    """
+    name = os.getenv("DINEIQ_BOOTSTRAP_MASTER_NAME", "").strip()
+    email = os.getenv("DINEIQ_BOOTSTRAP_MASTER_EMAIL", "").strip()
+    phone = os.getenv("DINEIQ_BOOTSTRAP_MASTER_PHONE", "").strip()
+    if not (name and email and phone):
+        return
+
+    try:
+        master_id = provision_master(
+            name=name,
+            email=email,
+            phone=phone,
+            db_path=sqlite_db.db_path,
+            confirm=True,
+            allow_additional=True,
+        )
+        print(f"[MASTER BOOTSTRAP] Provisioned {master_id}")
+    except ValueError as exc:
+        msg = str(exc).lower()
+        if "already exists" in msg:
+            print("[MASTER BOOTSTRAP] Skipped: matching master account already exists")
+        else:
+            print("[MASTER BOOTSTRAP] Skipped: invalid bootstrap configuration")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 1. Initialize schema safely on brand-new DBs only (never mutates existing DBs)
@@ -49,6 +79,9 @@ async def lifespan(app: FastAPI):
     _ensure_order_columns()
     _ensure_auth_columns()
     sqlite_db.ensure_sync_outbox()
+
+    # 2b. Optional idempotent Master account bootstrap (env-gated, no public API)
+    _bootstrap_master_from_env()
 
     # 3. Start progressive Google Sheets sync only when enabled
     sync_task = None
